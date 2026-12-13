@@ -1,0 +1,513 @@
+"use strict";
+
+const SIGNALING_CONFIG = {
+  // 默认走 PeerJS 公共信令；后续迁移到自建国内服务器只需填写 host / port / path / secure
+};
+const ICE_SERVERS = [
+  { urls: "stun:stun.qq.com:3478" },
+  { urls: "stun:stun.miwifi.com:3478" },
+  { urls: "stun:stun.cloudflare.com:3478" }
+];
+
+const $ = id => document.getElementById(id);
+const video = $("video");
+const canHost = !!navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function";
+const hostHint = "请使用桌面 Chrome 或 Edge 发起共享，手机浏览器可以加入观看。";
+const timeoutHint = "连接超时：可能是校园网防火墙限制或公共信令波动，可尝试「手动口令直连」。";
+let host = true;
+let session = null;
+let toastTimer;
+const viewerId = "watch-" + randomCode(16);
+
+function randomCode(length) {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(length)), n => alphabet[n % alphabet.length]).join("");
+}
+function status(text, state = "idle") {
+  $("connection").textContent = text;
+  $("connection").dataset.state = state;
+}
+function say(text) { $("message").textContent = text; }
+function toast(text) {
+  $("toast-text").textContent = text;
+  $("toast").dataset.state = "open";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").dataset.state = "closed", 3000);
+}
+function invalid(field, text) {
+  say(text);
+  field.classList.remove("shake");
+  void field.offsetWidth;
+  field.classList.add("shake");
+  field.focus();
+}
+function render() {
+  const manual = $("mode").value === "manual";
+  $("host-role").setAttribute("aria-pressed", host);
+  $("viewer-role").setAttribute("aria-pressed", !host);
+  $("host-role").parentElement.classList.toggle("viewer", !host);
+  $("viewer-tools").hidden = host;
+  $("panel-title").textContent = host ? "共享设置" : "观看设置";
+  $("placeholder").textContent = host ? "等待选择屏幕" : "等待对方画面";
+  $("host-form").hidden = !host || !!session;
+  $("host-auth").hidden = manual;
+  $("host-code").disabled = manual;
+  $("start").disabled = !canHost;
+  $("stop").hidden = !host || !session;
+  $("join-form").hidden = host || manual;
+  $("join").disabled = !!session && !session.retry;
+  $("room").disabled = !!session;
+  $("disconnect").disabled = !session;
+  $("share-box").hidden = !(host && session?.link);
+  $("manual-input").hidden = !manual || (host ? !session?.offerReady || session.applied : !!session);
+  $("paste-label").textContent = host ? "对方的回应口令" : "对方的发起口令";
+  $("apply").textContent = host ? "完成直连" : "生成回应口令";
+  $("output-label").textContent = host ? "发起口令（发给观看方）" : "回应口令（发回给共享方）";
+  $("manual-output").hidden = !manual || !$("outgoing").value;
+  $("count").hidden = !host || !session?.link;
+}
+function begin() {
+  const s = { calls: new Set(), connections: new Set(), viewers: new Map(), failures: new Map() };
+  session = s;
+  say("");
+  status("连接中", "busy");
+  render();
+  return s;
+}
+function stopSession(message = "") {
+  const s = session;
+  session = null;
+  if (s) {
+    clearTimeout(s.timeout);
+    clearInterval(s.stats);
+    s.cancelGather?.();
+    s.local?.getTracks().forEach(track => track.stop());
+    s.calls.forEach(call => call.close());
+    s.connections.forEach(conn => conn.close());
+    s.pc?.close();
+    s.peer?.destroy();
+  }
+  video.srcObject?.getTracks().forEach(track => track.stop());
+  video.srcObject = null;
+  video.muted = true;
+  $("empty").hidden = false;
+  $("sound").disabled = $("fullscreen").disabled = true;
+  $("sound").classList.remove("prompt");
+  $("sound").textContent = "开启声音";
+  for (const id of ["resolution", "fps-stat", "rtt"]) $(id).textContent = "—";
+  for (const id of ["outgoing", "incoming", "watch-link"]) $(id).value = "";
+  $("count").textContent = "当前观看 0 / 2";
+  $("public-code").textContent = "";
+  status("未连接");
+  say(message || (host && !canHost ? hostHint : ""));
+  render();
+}
+function deadline(s) {
+  clearTimeout(s.timeout);
+  s.timeout = setTimeout(() => { if (session === s) stopSession(timeoutHint); }, 12000);
+}
+function switchRole(next) {
+  if (host === next) return;
+  host = next;
+  stopSession();
+}
+$("host-role").onclick = () => switchRole(true);
+$("viewer-role").onclick = () => switchRole(false);
+$("mode").onchange = () => stopSession();
+$("stop").onclick = $("disconnect").onclick = () => stopSession();
+window.addEventListener("pagehide", () => stopSession());
+$("random").onclick = () => $("host-code").value = randomCode(6);
+$("random").click();
+for (const button of document.querySelectorAll("[data-reveal]")) {
+  button.onclick = () => {
+    const field = $(button.dataset.reveal);
+    field.type = field.type === "password" ? "text" : "password";
+    button.textContent = field.type === "password" ? "显示" : "隐藏";
+  };
+}
+for (const button of document.querySelectorAll("[data-copy]")) {
+  const label = button.textContent;
+  let reset;
+  button.onclick = async () => {
+    const target = button.dataset.copy;
+    const text = target === "invite" ? $("watch-link").value + "\n邀请码：" + $("public-code").textContent : $(target).value;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "✓ 已复制";
+      clearTimeout(reset);
+      reset = setTimeout(() => button.textContent = label, 1800);
+    } catch {
+      window.prompt("浏览器未允许自动复制，请手动复制以下内容", text);
+    }
+  };
+}
+function syncTheme() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  $("theme-toggle").setAttribute("aria-pressed", dark);
+  $("theme-label").textContent = dark ? "浅色" : "深色";
+  $("theme-toggle").setAttribute("aria-label", "切换到" + $("theme-label").textContent + "主题");
+}
+$("theme-toggle").onclick = () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem("elaistar-theme", root.dataset.theme); } catch {}
+  syncTheme();
+};
+syncTheme();
+
+function normalizeRoom() {
+  const raw = $("room").value.trim();
+  try { $("room").value = new URL(raw).searchParams.get("room") || raw; }
+  catch { $("room").value = raw; }
+}
+$("room").addEventListener("input", () => { if ($("room").value.includes("?room=")) normalizeRoom(); });
+const invited = new URL(location.href).searchParams.get("room");
+if (invited) {
+  switchRole(false);
+  $("room").value = invited;
+  say("已识别共享房间，输入邀请码即可观看");
+  $("viewer-code").focus();
+} else stopSession();
+
+async function showRemote(s, stream, pc) {
+  if (s !== session) return;
+  clearTimeout(s.timeout);
+  s.watching = true;
+  video.srcObject = stream;
+  video.muted = false;
+  $("empty").hidden = true;
+  $("sound").disabled = $("fullscreen").disabled = false;
+  status("已连接", "live");
+  say("");
+  pollStats(s, pc);
+  try {
+    await video.play();
+  } catch (e) {
+    if (s !== session || e.name === "AbortError") return;
+    video.muted = true;
+    $("sound").classList.add("prompt");
+    toast("浏览器已静音播放，点击「开启声音」即可收听。");
+    try { await video.play(); } catch { if (session === s) say("点击「开启声音」开始播放。"); }
+  }
+  if (session === s) $("sound").textContent = video.muted ? "开启声音" : "静音";
+}
+$("sound").onclick = async () => {
+  video.muted = !video.muted;
+  try { await video.play(); } catch { toast("浏览器未允许播放，请重试。"); }
+  $("sound").textContent = video.muted ? "开启声音" : "静音";
+  $("sound").classList.remove("prompt");
+};
+$("fullscreen").onclick = async () => {
+  try {
+    if ($("stage").requestFullscreen) await $("stage").requestFullscreen();
+    else video.webkitEnterFullscreen();
+  } catch { toast("当前浏览器无法进入全屏。"); }
+};
+function pollStats(s, pc) {
+  clearInterval(s.stats);
+  s.stats = setInterval(async () => {
+    try {
+      const reports = await pc.getStats();
+      if (session !== s) return;
+      let pair, inbound;
+      reports.forEach(r => {
+        if (r.type === "transport" && r.selectedCandidatePairId) pair = reports.get(r.selectedCandidatePairId);
+        if (!pair && r.type === "candidate-pair" && r.nominated && r.state === "succeeded") pair = r;
+        if (r.type === "inbound-rtp" && (r.kind || r.mediaType) === "video") inbound = r;
+      });
+      const width = inbound?.frameWidth || video.videoWidth;
+      const height = inbound?.frameHeight || video.videoHeight;
+      $("resolution").textContent = width && height ? width + " × " + height : "—";
+      $("fps-stat").textContent = inbound?.framesPerSecond == null ? "—" : inbound.framesPerSecond + " fps";
+      $("rtt").textContent = pair?.currentRoundTripTime == null ? "—" : Math.round(1000 * pair.currentRoundTripTime) + " ms";
+    } catch { /* A closed connection can still have an outstanding stats request. */ }
+  }, 1000);
+}
+function makePeer(s, id) {
+  if (typeof window.Peer !== "function") {
+    throw new Error("PeerJS bundle missing");
+  }
+  const peer = new Peer(id, { ...SIGNALING_CONFIG, config: { iceServers: ICE_SERVERS } });
+  s.peer = peer;
+  deadline(s);
+  peer.on("error", e => {
+    if (session !== s) return;
+    if (e.type === "peer-unavailable" && host && s.link) return;
+    // 已有直连画面或活跃观众时，不因海外信令偶发波动强行掐断国内 P2P 视频流
+    if ((!host && s.watching) || (host && s.viewers.size > 0)) {
+      say("信令通道波动，当前已建立的直连画面不受影响。");
+      return;
+    }
+    stopSession(e.type === "peer-unavailable" ? "房间不存在或对方已停止共享" : "信令连接失败，请重试或切换到「手动口令直连」。");
+  });
+  peer.on("disconnected", () => {
+    if (session !== s) return;
+    if (!host && s.watching) return;
+    if (host && s.link) {
+      say("信令短暂断开，正在自动重连（已连接观众不受影响）...");
+      try { peer.reconnect(); } catch {}
+      return;
+    }
+    stopSession("信令已断开，请重新连接或使用「手动口令直连」。");
+  });
+  return peer;
+}
+function acceptViewer(s, conn) {
+  if (s !== session) return conn.close();
+  s.connections.add(conn);
+  let call, authorized = false, closing = false;
+  function release() {
+    if (!s.connections.delete(conn)) return;
+    if (s.viewers.get(conn.peer) === conn) s.viewers.delete(conn.peer);
+    if (call) { s.calls.delete(call); call.close(); }
+    conn.close();
+    if (s === session) $("count").textContent = "当前观看 " + s.viewers.size + " / 2";
+  }
+  function reject(type) {
+    closing = true;
+    conn.send({ type });
+    // Let PeerJS flush the final data message before closing its channel.
+    conn.close({ flush: true });
+  }
+  conn.on("close", release);
+  conn.on("error", release);
+  conn.on("data", data => {
+    if (session !== s || closing || !data) return;
+    // The acknowledgment orders data-channel auth ahead of the signaling offer.
+    if (authorized && data.type === "ready" && !call) {
+      call = s.peer.call(conn.peer, s.local);
+      if (!call) return release();
+      s.calls.add(call);
+      call.on("close", release);
+      call.on("error", release);
+      return;
+    }
+    if (authorized || data.type !== "auth") return;
+    const attempts = s.failures.get(conn.peer) || 0;
+    if (attempts >= 5) return reject("auth-locked");
+    if (s.viewers.size >= 2 || s.viewers.has(conn.peer)) return reject("room-full");
+    if (data.code !== s.code) {
+      s.failures.set(conn.peer, attempts + 1);
+      if (attempts === 4) return reject("auth-locked");
+      return conn.send({ type: "auth-fail", remaining: 4 - attempts });
+    }
+    authorized = true;
+    s.viewers.set(conn.peer, conn);
+    $("count").textContent = "当前观看 " + s.viewers.size + " / 2";
+    conn.send({ type: "auth-ok" });
+  });
+}
+function hostRoom(s) {
+  const peer = makePeer(s, "el-" + randomCode(8).toLowerCase());
+  peer.on("call", call => call.close());
+  peer.on("connection", conn => acceptViewer(s, conn));
+  peer.on("open", id => {
+    if (session !== s) return;
+    clearTimeout(s.timeout);
+    const url = new URL(location.pathname, location.origin);
+    url.searchParams.set("room", id);
+    s.link = url.href;
+    $("watch-link").value = s.link;
+    $("public-code").textContent = s.code;
+    say("");
+    status("正在共享", "live");
+    render();
+  });
+}
+function joinRoom(s) {
+  const target = $("room").value;
+  const peer = makePeer(s, viewerId);
+  let authenticated = false;
+  peer.on("connection", conn => conn.close());
+  peer.on("call", call => {
+    if (session !== s || !authenticated || call.peer !== target || s.calls.size) return call.close();
+    s.calls.add(call);
+    call.on("stream", stream => showRemote(s, stream, call.peerConnection));
+    call.on("close", () => { if (session === s) stopSession("对方已停止共享。"); });
+    call.on("error", () => { if (session === s) stopSession(timeoutHint); });
+    call.answer();
+  });
+  peer.on("open", () => {
+    if (session !== s) return;
+    const conn = peer.connect(target, { reliable: true });
+    s.connections.add(conn);
+    s.authenticate = () => {
+      const code = $("viewer-code").value.trim();
+      if (!code) return invalid($("viewer-code"), "请输入共享方给你的邀请码。");
+      s.retry = false;
+      render();
+      deadline(s);
+      conn.send({ type: "auth", code });
+    };
+    conn.on("open", s.authenticate);
+    conn.on("close", () => { if (session === s) stopSession("房间已断开连接。"); });
+    conn.on("error", () => { if (session === s) stopSession(timeoutHint); });
+    conn.on("data", reply => {
+      if (s !== session || !reply) return;
+      switch (reply.type) {
+        case "auth-fail":
+          clearTimeout(s.timeout);
+          s.retry = true;
+          render();
+          invalid($("viewer-code"), "邀请码有误，还可尝试 " + reply.remaining + " 次。");
+          break;
+        case "auth-locked": stopSession("邀请码错误已达 5 次，本观看端已锁定。"); break;
+        case "room-full": stopSession("房间已满，已有两位观众。"); break;
+        case "auth-ok":
+          authenticated = true;
+          deadline(s);
+          conn.send({ type: "ready" });
+          break;
+      }
+    });
+  });
+}
+$("join-form").onsubmit = event => {
+  event.preventDefault();
+  normalizeRoom();
+  if (session?.retry) return session.authenticate();
+  if (session) return;
+  const s = begin();
+  try { joinRoom(s); } catch { stopSession("无法建立连接，请检查房间号或尝试手动口令。"); }
+};
+
+
+function encodeDescription(description) {
+  const { type, sdp } = description;
+  const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, type, sdp }));
+  return btoa(Array.from(bytes, n => String.fromCharCode(n)).join(""));
+}
+function decodeDescription(value, expected) {
+  const bytes = Uint8Array.from(atob(value.trim()), ch => ch.charCodeAt(0));
+  const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  if (data?.v !== 1 || data.type !== expected || typeof data.sdp !== "string" || !data.sdp.startsWith("v=0")) {
+    throw new Error("Invalid session description");
+  }
+  return { type: expected, sdp: data.sdp };
+}
+async function gather(s, description) {
+  const pc = s.pc;
+  await pc.setLocalDescription(description);
+  if (s !== session) return;
+  if (pc.iceGatheringState !== "complete") {
+    await new Promise(resolve => {
+      function done() {
+        clearTimeout(timer);
+        pc.removeEventListener("icegatheringstatechange", changed);
+        s.cancelGather = null;
+        resolve();
+      }
+      function changed() { if (pc.iceGatheringState === "complete") done(); }
+      const timer = setTimeout(done, 3500);
+      s.cancelGather = done;
+      pc.addEventListener("icegatheringstatechange", changed);
+      changed();
+    });
+  }
+  if (s === session) $("outgoing").value = encodeDescription(pc.localDescription);
+}
+function manualConnection(s) {
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  s.pc = pc;
+  pc.onconnectionstatechange = () => {
+    if (s !== session) return;
+    switch (pc.connectionState) {
+      case "connected":
+        status(host ? "正在共享" : "已连接", "live");
+        say("");
+        break;
+      case "disconnected": status("连接中断", "busy"); break;
+      case "failed": stopSession("无法直连，请双方尝试更换网络后重新交换口令。"); break;
+    }
+  };
+  return pc;
+}
+$("host-form").onsubmit = async event => {
+  event.preventDefault();
+  if (!canHost || session) return;
+  const manual = $("mode").value === "manual";
+  const hostCode = $("host-code").value.trim();
+  if (!manual && hostCode.length < 6) {
+    return invalid($("host-code"), "邀请码至少需要 6 个非空格字符。");
+  }
+  const s = begin();
+  s.code = hostCode;
+  status("等待选择屏幕", "busy");
+  try {
+    const width = Number($("size").value);
+    const fps = parseInt($("fps").value, 10);
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: fps } }, audio: $("audio").value === "on"
+    });
+    if (s !== session) { stream.getTracks().forEach(t => t.stop()); return; }
+    s.local = stream;
+    const track = stream.getVideoTracks()[0];
+    track.addEventListener("ended", () => { if (session === s) stopSession(); }, { once: true });
+    const limits = { frameRate: { max: fps } };
+    if (width) {
+      limits.width = { max: width };
+      limits.height = { max: width === 1920 ? 1080 : 720 };
+    }
+    try {
+      await track.applyConstraints(limits);
+    } catch { /* 部分窗口或系统不支持上限约束时回退默认采集，不中断共享 */ }
+    if (s !== session) return;
+    video.muted = true;
+    video.srcObject = stream;
+    $("empty").hidden = true;
+    if ($("mode").value === "link") {
+      status("正在注册房间", "busy");
+      hostRoom(s);
+    } else {
+      const pc = manualConnection(s);
+      stream.getTracks().forEach(t => pc.addTrack(t, stream));
+      status("生成口令中", "busy");
+      await gather(s, await pc.createOffer());
+      if (s !== session) return;
+      s.offerReady = true;
+      status("等待回应口令", "busy");
+      render();
+    }
+  } catch (e) {
+    if (s !== session) return;
+    const canceled = !s.local && ["NotAllowedError", "AbortError"].includes(e.name);
+    stopSession(canceled ? "" : "共享未能启动，请检查屏幕权限、分辨率或连接方式后重试。");
+  }
+};
+$("apply").onclick = async () => {
+  const input = $("incoming");
+  const original = input.value;
+  let description;
+  try { description = decodeDescription(original, host ? "answer" : "offer"); }
+  catch { return invalid(input, "口令无效，请完整复制对方为本次连接生成的口令。"); }
+  const s = host ? session : begin();
+  $("apply").disabled = true;
+  try {
+    if (host) {
+      await s.pc.setRemoteDescription(description);
+      if (session !== s) return;
+      s.applied = true;
+      status("正在直连", "busy");
+      say("");
+    } else {
+      const pc = manualConnection(s);
+      pc.ontrack = event => {
+        if (event.track.kind !== "video") return;
+        const stream = event.streams[0];
+        const play = () => showRemote(s, stream, pc);
+        if (event.track.muted) event.track.addEventListener("unmute", play, { once: true });
+        else play();
+      };
+      await pc.setRemoteDescription(description);
+      await gather(s, await pc.createAnswer());
+      if (session !== s) return;
+      status("等待共享方确认", "busy");
+      say("请将回应口令发回给共享方。");
+    }
+    render();
+  } catch {
+    if (session !== s) return;
+    if (!host) { stopSession(); input.value = original; }
+    invalid(input, "无法使用这段口令，请检查是否为对方本次连接生成的口令。");
+  } finally { $("apply").disabled = false; }
+};
