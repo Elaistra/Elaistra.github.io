@@ -178,12 +178,12 @@
 
     if (!force && pinnedNavSection) {
       if (pinnedSettling) return;
-      if (Math.abs(window.scrollY - pinnedScrollY) <= 28) return;
+      if (Math.abs(window.scrollY - pinnedScrollY) <= 60) return;
       pinnedNavSection = null;
     }
 
     const headerHeight = document.getElementById("site-header")?.getBoundingClientRect().height || 64;
-    const anchorY = headerHeight + 72;
+    const anchorY = Math.max(headerHeight + 96, Math.round(window.innerHeight * 0.3));
     let current = trackedSections[0] ? trackedSections[0].id : "";
 
     for (const sec of trackedSections) {
@@ -229,7 +229,7 @@
       pinnedSettling = true;
       setActiveNav(pinnedNavSection);
       clearTimeout(settleTimer);
-      settleTimer = setTimeout(markPinnedSettled, 260);
+      settleTimer = setTimeout(markPinnedSettled, 500);
     });
   });
 
@@ -250,7 +250,7 @@
       // 平滑滚动仍在滑行时把停稳定时器顺延，避免长距离滚底前提前解锁
       if (pinnedSettling) {
         clearTimeout(settleTimer);
-        settleTimer = setTimeout(markPinnedSettled, 220);
+        settleTimer = setTimeout(markPinnedSettled, 500);
       }
       if (!scrollRafPending) {
         scrollRafPending = true;
@@ -916,13 +916,15 @@
     updateNoteCount();
   })();
 
-  // 其他标签页修改同一草稿键时，立刻作废当前页未执行的旧撤销并更新保存态，避免卡在「保存中」
+  // 其他标签页修改同一草稿键时，作废旧撤销；仅在「保存中」才收尾为已更新，绝不覆盖未保存的错误态
   window.addEventListener("storage", (e) => {
     if (e.key === "elaistar-scratchpad" || e.key === "mylab-scratchpad") {
       draftVersion++;
       clearTimeout(saveIndicatorTimer);
       hideToast("draft-undo");
-      setSaveUI("saved", "其他标签页已更新");
+      if (noteSaveState.getAttribute("data-state") === "saving") {
+        setSaveUI("saved", "其他标签页已更新");
+      }
     }
   });
 
@@ -1000,9 +1002,8 @@
 
     clearTimeout(saveIndicatorTimer);
     const backup = scratchpad.value;
-    // 先删旧键，成功后再删当前键，避免旧键删除失败却提前删掉最新草稿
-    const legacyStillExists = hasLegacyDraftKey || readStorage("mylab-scratchpad").value !== null;
-    const removedLegacy = legacyStillExists ? removeStorage("mylab-scratchpad") : true;
+    // 无条件先删旧键（键不存在时 removeItem 同样成功），避免探测读取失败绕过旧键清理
+    const removedLegacy = removeStorage("mylab-scratchpad");
     const removedNew = removedLegacy ? removeStorage("elaistar-scratchpad") : false;
 
     if (!removedLegacy || !removedNew) {
