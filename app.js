@@ -155,6 +155,9 @@
   let activeSectionId = navLinks[0] ? navLinks[0].dataset.section : "";
   let pinnedNavSection = null;
   let pinnedSettling = false;
+  let pinnedStartY = 0;
+  let pinnedTargetY = 0;
+  let pinnedFurthestY = 0;
   let pinnedScrollY = 0;
   let settleTimer = null;
   let scrollRafPending = false;
@@ -173,13 +176,96 @@
     });
   }
 
+  function computeTargetScrollY(sectionId) {
+    const targetEl = document.getElementById(sectionId);
+    if (!targetEl) return 0;
+    const rawMargin = parseFloat(getComputedStyle(targetEl).scrollMarginTop);
+    const offset = Number.isFinite(rawMargin) && rawMargin > 0 ? rawMargin : 88;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const desired = window.scrollY + targetEl.getBoundingClientRect().top - offset;
+    return Math.max(0, Math.min(maxScroll, Math.round(desired)));
+  }
+
+  function markPinnedSettled() {
+    clearTimeout(settleTimer);
+    if (!pinnedNavSection) return;
+    pinnedSettling = false;
+    pinnedScrollY = window.scrollY;
+  }
+
+  function clearPinnedNavAndCalibrate() {
+    clearTimeout(settleTimer);
+    pinnedNavSection = null;
+    pinnedSettling = false;
+    requestAnimationFrame(() => updateActiveSectionFromScroll(true));
+  }
+
+  function pinNavForProgrammaticScroll(sectionId, targetY) {
+    pinnedNavSection = sectionId;
+    pinnedStartY = window.scrollY;
+    pinnedTargetY = targetY;
+    pinnedFurthestY = pinnedStartY;
+    pinnedScrollY = pinnedStartY;
+    pinnedSettling = Math.abs(pinnedTargetY - pinnedStartY) > 8;
+    setActiveNav(sectionId);
+    clearTimeout(settleTimer);
+    if (pinnedSettling) {
+      settleTimer = setTimeout(markPinnedSettled, 220);
+    }
+  }
+
+  function checkProgrammaticScrollProgress() {
+    if (!pinnedNavSection) return false;
+    const y = window.scrollY;
+
+    if (!pinnedSettling) {
+      if (Math.abs(y - pinnedScrollY) <= 24) return true;
+      pinnedNavSection = null;
+      return false;
+    }
+
+    const low = Math.min(pinnedStartY, pinnedTargetY) - 24;
+    const high = Math.max(pinnedStartY, pinnedTargetY) + 24;
+    // 用户拖滚动条越出点击目标区间，或在中途明显反向拖动 -> 立刻解除点击固定
+    if (y < low || y > high) {
+      clearTimeout(settleTimer);
+      pinnedNavSection = null;
+      pinnedSettling = false;
+      return false;
+    }
+
+    if (pinnedTargetY >= pinnedStartY) {
+      if (y > pinnedFurthestY) pinnedFurthestY = y;
+      if (pinnedFurthestY - y > 24) {
+        clearTimeout(settleTimer);
+        pinnedNavSection = null;
+        pinnedSettling = false;
+        return false;
+      }
+    } else {
+      if (y < pinnedFurthestY) pinnedFurthestY = y;
+      if (y - pinnedFurthestY > 24) {
+        clearTimeout(settleTimer);
+        pinnedNavSection = null;
+        pinnedSettling = false;
+        return false;
+      }
+    }
+
+    if (Math.abs(y - pinnedTargetY) <= 8) {
+      markPinnedSettled();
+    } else {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(markPinnedSettled, 220);
+    }
+    return true;
+  }
+
   function updateActiveSectionFromScroll(force = false) {
     scrollRafPending = false;
 
-    if (!force && pinnedNavSection) {
-      if (pinnedSettling) return;
-      if (Math.abs(window.scrollY - pinnedScrollY) <= 60) return;
-      pinnedNavSection = null;
+    if (!force && checkProgrammaticScrollProgress()) {
+      return;
     }
 
     const headerHeight = document.getElementById("site-header")?.getBoundingClientRect().height || 64;
@@ -205,31 +291,23 @@
     }
   }
 
-  function markPinnedSettled() {
-    clearTimeout(settleTimer);
-    if (!pinnedNavSection) return;
-    pinnedSettling = false;
-    pinnedScrollY = window.scrollY;
-  }
-
-  function clearPinnedNavAndCalibrate() {
-    clearTimeout(settleTimer);
-    pinnedNavSection = null;
-    pinnedSettling = false;
-    requestAnimationFrame(() => updateActiveSectionFromScroll(true));
-  }
-
   navLinks.forEach((link) => {
     link.addEventListener("click", (e) => {
-      // 修饰键 / 非主按键（如 Ctrl/Cmd 新标签打开）不改变当前页高亮与滚动锁
+      // 修饰键 / 非主按键（如 Ctrl/Cmd 新标签打开）交还浏览器默认行为
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
         return;
       }
-      pinnedNavSection = link.dataset.section;
-      pinnedSettling = true;
-      setActiveNav(pinnedNavSection);
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(markPinnedSettled, 500);
+      const sectionId = link.dataset.section;
+      const targetY = computeTargetScrollY(sectionId);
+      e.preventDefault();
+      pinNavForProgrammaticScroll(sectionId, targetY);
+      try {
+        history.replaceState(null, "", `#${sectionId}`);
+      } catch (_) {}
+      window.scrollTo({
+        top: targetY,
+        behavior: prefersReducedMotion() ? "auto" : "smooth"
+      });
     });
   });
 
@@ -241,16 +319,16 @@
       clearPinnedNavAndCalibrate();
     }
   });
-  window.addEventListener("scrollend", markPinnedSettled, { passive: true });
+  window.addEventListener("scrollend", () => {
+    if (pinnedSettling) markPinnedSettled();
+  }, { passive: true });
   window.addEventListener("resize", clearPinnedNavAndCalibrate, { passive: true });
 
   window.addEventListener(
     "scroll",
     () => {
-      // 平滑滚动仍在滑行时把停稳定时器顺延，避免长距离滚底前提前解锁
       if (pinnedSettling) {
-        clearTimeout(settleTimer);
-        settleTimer = setTimeout(markPinnedSettled, 500);
+        checkProgrammaticScrollProgress();
       }
       if (!scrollRafPending) {
         scrollRafPending = true;
@@ -1284,11 +1362,7 @@
   // ============================
   const backToTopBtn = document.getElementById("back-to-top");
   backToTopBtn.addEventListener("click", () => {
-    pinnedNavSection = "tools";
-    pinnedSettling = true;
-    setActiveNav("tools");
-    clearTimeout(settleTimer);
-    settleTimer = setTimeout(markPinnedSettled, 750);
+    pinNavForProgrammaticScroll("tools", 0);
     window.scrollTo({
       top: 0,
       behavior: prefersReducedMotion() ? "auto" : "smooth"
