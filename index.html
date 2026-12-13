@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- 改这里可以换成你的网站标题 -->
+  <title>我的数字自留地 · Personal Lab</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body id="top">
+  <!-- 顶部导航栏 -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <!-- 改这里可以换成你的网名 / 站名 -->
+      <a class="brand" href="#top">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-name">MyLab</span>
+        <span class="brand-sub">个人空间</span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#tools">自用工具</a>
+        <a href="#articles">随笔档案</a>
+        <a href="#roadmap">升级路线</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="切换深浅模式">
+          切换深色
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- 首屏简介区 -->
+    <section class="hero">
+      <div class="hero-badge">阶段 1 · 零成本静态毛坯版</div>
+      <!-- 改这里可以换成你自己的个性签名 -->
+      <h1 class="hero-title">慢慢搭建的个人空间与顺手工具箱</h1>
+      <p class="hero-desc">
+        不看平台脸色、没有弹窗广告的赛博自留地。先从纯浏览器就能跑的实用小工具起步，后面一步步往里加博客、独立域名和网页屏幕共享。
+      </p>
+
+      <div class="hero-meta">
+        <div class="meta-item">
+          <span class="meta-label">当前状态</span>
+          <span class="meta-value">纯前端运行 · 零服务器开销</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">已解锁模块</span>
+          <span class="meta-value">3 个自用工具 + 随笔阅读</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">本机时间</span>
+          <span class="meta-value mono" id="live-clock">--:--:--</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 自用工具箱区 -->
+    <section id="tools" class="section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">自用工具箱</h2>
+          <p class="section-sub">全部在浏览器本地计算，图片和文字都不会上传到任何别人服务器。</p>
+        </div>
+      </div>
+
+      <div class="tools-grid">
+        <!-- 工具 1：本地图片压缩 & 换格式 -->
+        <article class="card tool-card tool-card-wide">
+          <div class="card-head">
+            <div>
+              <span class="tag">高频实用</span>
+              <h3 class="card-title">本地图片压缩 / 转格式</h3>
+            </div>
+            <span class="card-note">交作业缩体积 · 群聊发图专用</span>
+          </div>
+
+          <div class="compressor-layout">
+            <label class="dropzone" id="dropzone" for="img-input">
+              <input id="img-input" type="file" accept="image/*" hidden />
+              <div class="dropzone-content" id="dropzone-empty">
+                <div class="dropzone-title">点击选择或把图片拖到这里</div>
+                <div class="dropzone-hint">支持 PNG / JPG / WebP，完全本地处理</div>
+              </div>
+              <img id="img-preview" class="img-preview hidden" alt="压缩预览" />
+            </label>
+
+            <div class="compressor-controls">
+              <div class="field">
+                <label for="img-format">输出格式</label>
+                <select id="img-format">
+                  <option value="image/webp">WebP（体积最小，推荐）</option>
+                  <option value="image/jpeg">JPEG（兼容性最好）</option>
+                  <option value="image/png">PNG（无损透明）</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <div class="field-row">
+                  <label for="img-quality">画质压缩比</label>
+                  <span class="mono" id="quality-value">80%</span>
+                </div>
+                <input id="img-quality" type="range" min="15" max="100" value="80" />
+              </div>
+
+              <div class="field">
+                <label for="img-max-width">最大宽度限制（可选，防超大图）</label>
+                <select id="img-max-width">
+                  <option value="0">保持原尺寸</option>
+                  <option value="1920">1920px（1080p 常用）</option>
+                  <option value="1280">1280px（网页/作业轻量）</option>
+                  <option value="800">800px（缩略图）</option>
+                </select>
+              </div>
+
+              <div class="stats-box" id="compress-stats">
+                还没选图片。选好后会自动算压缩前后大小。
+              </div>
+
+              <div class="btn-row">
+                <button id="download-img-btn" class="btn btn-primary" type="button" disabled>
+                  下载压缩后图片
+                </button>
+                <button id="reset-img-btn" class="btn btn-ghost" type="button" disabled>
+                  清空
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 工具 2：专注番茄钟 -->
+        <article class="card tool-card">
+          <div class="card-head">
+            <div>
+              <span class="tag">防摸鱼</span>
+              <h3 class="card-title">轻量专注番茄钟</h3>
+            </div>
+            <span class="card-note" id="pomo-status">待机中</span>
+          </div>
+
+          <div class="pomo-display">
+            <div class="pomo-time mono" id="pomo-time">25:00</div>
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" id="pomo-progress"></div>
+            </div>
+          </div>
+
+          <div class="preset-row">
+            <button class="chip active" type="button" data-minutes="25">专注 25m</button>
+            <button class="chip" type="button" data-minutes="45">深度 45m</button>
+            <button class="chip" type="button" data-minutes="5">摸鱼 5m</button>
+          </div>
+
+          <div class="btn-row">
+            <button id="pomo-toggle" class="btn btn-primary" type="button">开始计时</button>
+            <button id="pomo-reset" class="btn btn-ghost" type="button">重置</button>
+          </div>
+        </article>
+
+        <!-- 工具 3：自动保存草稿纸 & 字数统计 -->
+        <article class="card tool-card">
+          <div class="card-head">
+            <div>
+              <span class="tag">自动存本地</span>
+              <h3 class="card-title">随手草稿板 &amp; 字数统计</h3>
+            </div>
+            <span class="card-note mono" id="note-count">0 字</span>
+          </div>
+
+          <textarea
+            id="scratchpad"
+            class="scratchpad"
+            placeholder="随便贴作业提纲、链接、灵感或待办事项，刷新浏览器也不会丢..."
+          ></textarea>
+
+          <div class="btn-row">
+            <button id="copy-note-btn" class="btn btn-primary" type="button">一键复制</button>
+            <button id="clear-note-btn" class="btn btn-ghost" type="button">清空草稿</button>
+          </div>
+        </article>
+
+        <!-- 预告占位：屏幕共享入口 -->
+        <article class="card tool-card tool-card-wide upcoming-card">
+          <div class="upcoming-inner">
+            <div>
+              <span class="tag tag-accent">Phase 2 · 预留模块</span>
+              <h3 class="card-title">网页屏幕共享（/webrtc/ 青春版）</h3>
+              <p class="upcoming-desc">
+                下一步准备往这里接的硬核模块：先砍掉烧带宽的多人转发服务器，做纯浏览器选屏 + 邀请码 + 1 对 1 P2P 点对点直连，零成本也能甩链接给群友看画面。
+              </p>
+            </div>
+            <div class="upcoming-badge mono">COMING SOON</div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 随笔档案区（仿清爽博客阅读体验） -->
+    <section id="articles" class="section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">随笔档案</h2>
+          <p class="section-sub">点击任意一篇直接弹窗阅读，后面可以把文章挪进独立 Markdown 文件。</p>
+        </div>
+      </div>
+
+      <div class="article-list" id="article-list">
+        <!-- 由 app.js 渲染示例文章 -->
+      </div>
+    </section>
+
+    <!-- 成长路线图 -->
+    <section id="roadmap" class="section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">网站养号路线图</h2>
+          <p class="section-sub">不一口吃成胖子，攒够手感和刚需再逐步解锁下一阶段。</p>
+        </div>
+      </div>
+
+      <div class="roadmap-grid">
+        <div class="roadmap-step is-current">
+          <div class="step-num mono">STEP 01 · 当前</div>
+          <h3>静态毛坯上线</h3>
+          <p>纯 HTML/CSS/JS 写完本地能用的主页与工具，推到 GitHub Pages 免费领公网地址。</p>
+        </div>
+        <div class="roadmap-step">
+          <div class="step-num mono">STEP 02 · 进阶</div>
+          <h3>域名 + 青春版投屏</h3>
+          <p>花顿饭钱绑专属域名，扩充博客文章区，并接入 1 对 1 浏览器 WebRTC 屏幕共享。</p>
+        </div>
+        <div class="roadmap-step">
+          <div class="step-num mono">STEP 03 · 完全体</div>
+          <h3>后端 + 服务器备案</h3>
+          <p>确定不吃灰后趁学生优惠上轻量云并备案，解锁账号登录、数据库与多人房间大厅。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>MyLab · 从零慢慢攒起来的个人小站</span>
+      <a href="#top">回到顶部 ↑</a>
+    </div>
+  </footer>
+
+  <!-- 文章阅读弹窗 -->
+  <div id="article-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <div class="modal-meta mono" id="modal-meta"></div>
+          <h3 class="modal-title" id="modal-title"></h3>
+        </div>
+        <button id="modal-close" class="btn btn-ghost" type="button" aria-label="关闭弹窗">关闭</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
