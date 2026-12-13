@@ -1,0 +1,25 @@
+www.ashink.cn {
+	redir https://ashink.cn{uri} permanent
+}
+
+ashink.cn {
+	root * /var/www/ashink
+	encode zstd gzip
+
+	@blocked path /deploy/* /.* /README.md
+	respond @blocked 404
+
+	handle /peerjs* {
+		reverse_proxy 127.0.0.1:9000
+	}
+
+	handle {
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "display-capture=(self), camera=(), microphone=()"
+	}
+}

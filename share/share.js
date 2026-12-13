@@ -15,7 +15,9 @@ const tuneQueues = new WeakMap();
 const $ = id => document.getElementById(id);
 const video = $("video");
 const canHost = !!navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function";
-const hostHint = "请使用桌面 Chrome 或 Edge 发起共享，手机浏览器可以加入观看。";
+const hostHint = window.isSecureContext
+  ? "请使用桌面 Chrome 或 Edge 发起共享，手机浏览器可以加入观看。"
+  : "发起屏幕共享需要 HTTPS（或 localhost）安全访问，待域名备案启用 HTTPS 后即可发起，观看端暂不受影响。";
 const timeoutHint = "连接超时：可能是校园网防火墙限制或公共信令波动，可尝试「手动口令直连」。";
 let host = true;
 let session = null;

@@ -1,0 +1,19 @@
+[Unit]
+Description=Elaistar Domestic PeerJS Signaling Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+ExecStart=/usr/local/bin/peerjs --host 127.0.0.1 --port 9000 --path /peerjs --proxied true --concurrent_limit 200
+Restart=always
+RestartSec=3
+MemoryMax=256M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
