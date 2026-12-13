@@ -190,7 +190,13 @@
     clearTimeout(settleTimer);
     if (!pinnedNavSection) return;
     pinnedSettling = false;
-    pinnedScrollY = window.scrollY;
+    // 只有真正停靠在目标位置附近才保留固定态；中途停在别处（如手动拖拽停在另一段落）立即释放并校准
+    if (Math.abs(window.scrollY - pinnedTargetY) <= 24) {
+      pinnedScrollY = window.scrollY;
+    } else {
+      pinnedNavSection = null;
+      requestAnimationFrame(() => updateActiveSectionFromScroll(true));
+    }
   }
 
   function clearPinnedNavAndCalibrate() {
@@ -210,7 +216,8 @@
     setActiveNav(sectionId);
     clearTimeout(settleTimer);
     if (pinnedSettling) {
-      settleTimer = setTimeout(markPinnedSettled, 220);
+      // 安全上限防无 scrollend 的旧浏览器永久卡死，正常情况下由抵达目标或 scrollend 立即结束
+      settleTimer = setTimeout(markPinnedSettled, 2500);
     }
   }
 
@@ -254,9 +261,6 @@
 
     if (Math.abs(y - pinnedTargetY) <= 8) {
       markPinnedSettled();
-    } else {
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(markPinnedSettled, 220);
     }
     return true;
   }
@@ -302,7 +306,10 @@
       e.preventDefault();
       pinNavForProgrammaticScroll(sectionId, targetY);
       try {
-        history.replaceState(null, "", `#${sectionId}`);
+        const nextHash = `#${sectionId}`;
+        if (window.location.hash !== nextHash) {
+          history.pushState(null, "", nextHash);
+        }
       } catch (_) {}
       window.scrollTo({
         top: targetY,
@@ -310,6 +317,23 @@
       });
     });
   });
+
+  function syncFromHash() {
+    const id = window.location.hash.replace(/^#/, "");
+    if (!id) {
+      clearPinnedNavAndCalibrate();
+      return;
+    }
+    if (!trackedSections.some((sec) => sec.id === id)) return;
+    const targetY = computeTargetScrollY(id);
+    pinNavForProgrammaticScroll(id, targetY);
+    window.scrollTo({
+      top: targetY,
+      behavior: prefersReducedMotion() ? "auto" : "smooth"
+    });
+  }
+  window.addEventListener("popstate", syncFromHash);
+  window.addEventListener("hashchange", syncFromHash);
 
   // 用户手动滚轮、触摸或按键立刻解除点击固定态并跟手校准
   window.addEventListener("wheel", clearPinnedNavAndCalibrate, { passive: true });
