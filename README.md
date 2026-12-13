@@ -1,21 +1,18 @@
-# MyLab · 零基础个人小站（阶段 1 毛坯版）
+# Elaistar 个人空间
 
-这是一个**零构建、零服务器成本**的纯前端个人网站起步模板，后续可以直接往上加博客、独立域名和 WebRTC 屏幕共享模块。
+Elaistar 的零依赖纯前端个人空间与本地工具箱，直接托管于 GitHub Pages。
 
 ## 目录结构
 
-- `index.html`：页面结构（改站名、签名直接改这里）
-- `style.css`：样式与深浅色主题变量（改 `--accent` 就能换整站主色调）
-- `app.js`：图片压缩、番茄钟、本地草稿板、随笔文章列表逻辑
+- `index.html`：页面结构、品牌标识与首帧无闪白主题初始化
+- `style.css`：浅/深双色设计变量与统一的物理动效语言
+- `app.js`：导航滑动指示器、本地图片压缩、番茄钟、本地草稿板（含撤销）与随笔阅读弹窗
+- `favicon.svg`：Elaistar 四芒星矢量图标
 
-## 怎么自定义成你自己的站
+## 本地预览
 
-1. 打开 `index.html`，搜索 `MyLab` 和 `慢慢搭建的个人空间`，改成你自己的网名和简介。
-2. 打开 `app.js`，拉到底部的 `ARTICLES` 数组，就能增删改你自己的随笔文章。
+```powershell
+python -m http.server 4173 --bind 127.0.0.1
+```
 
-## 怎么免费发布到公网（GitHub Pages）
-
-1. 登录 GitHub，新建一个公开仓库（推荐直接命名为 `你的GitHub用户名.github.io`）。
-2. 把本文件夹里的 `index.html`、`style.css`、`app.js` 上传到仓库根目录。
-3. 打开仓库的 `Settings -> Pages`，把 Branch 选为 `main` 和 `/ (root)` 点保存。
-4. 等 1 分钟左右，直接访问 `https://你的GitHub用户名.github.io/` 就能在公网打开了。
+打开 http://127.0.0.1:4173/ 即可访问。
