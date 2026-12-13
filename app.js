@@ -119,8 +119,10 @@
     .filter(Boolean);
 
   let activeSectionId = navLinks[0] ? navLinks[0].dataset.section : "";
-  let scrollLockUntil = 0;
-  let scrollLockRecalibrateTimer = null;
+  let pinnedNavSection = null;
+  let pinnedSettling = false;
+  let pinnedScrollY = 0;
+  let settleTimer = null;
   let scrollRafPending = false;
 
   function setActiveNav(sectionId) {
@@ -139,10 +141,15 @@
 
   function updateActiveSectionFromScroll(force = false) {
     scrollRafPending = false;
-    if (!force && performance.now() < scrollLockUntil) return;
+
+    if (!force && pinnedNavSection) {
+      if (pinnedSettling) return;
+      if (Math.abs(window.scrollY - pinnedScrollY) <= 28) return;
+      pinnedNavSection = null;
+    }
 
     const headerHeight = document.getElementById("site-header")?.getBoundingClientRect().height || 64;
-    const anchorY = headerHeight + 56;
+    const anchorY = headerHeight + 72;
     let current = trackedSections[0] ? trackedSections[0].id : "";
 
     for (const sec of trackedSections) {
@@ -152,8 +159,11 @@
       }
     }
 
-    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24) {
-      current = trackedSections[trackedSections.length - 1]?.id || current;
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 16) {
+      const lastSec = trackedSections[trackedSections.length - 1];
+      if (lastSec && lastSec.getBoundingClientRect().top <= window.innerHeight * 0.65) {
+        current = lastSec.id;
+      }
     }
 
     if (current && current !== activeSectionId) {
@@ -161,32 +171,41 @@
     }
   }
 
-  function releaseScrollLockAndCalibrate() {
-    if (scrollLockUntil === 0) return;
-    scrollLockUntil = 0;
-    clearTimeout(scrollLockRecalibrateTimer);
+  function markPinnedSettled() {
+    clearTimeout(settleTimer);
+    if (!pinnedNavSection) return;
+    pinnedSettling = false;
+    pinnedScrollY = window.scrollY;
+  }
+
+  function clearPinnedNavAndCalibrate() {
+    clearTimeout(settleTimer);
+    if (!pinnedNavSection && !pinnedSettling) return;
+    pinnedNavSection = null;
+    pinnedSettling = false;
     requestAnimationFrame(() => updateActiveSectionFromScroll(true));
   }
 
   navLinks.forEach((link) => {
     link.addEventListener("click", () => {
-      scrollLockUntil = performance.now() + 700;
-      setActiveNav(link.dataset.section);
-      clearTimeout(scrollLockRecalibrateTimer);
-      scrollLockRecalibrateTimer = setTimeout(releaseScrollLockAndCalibrate, 720);
+      pinnedNavSection = link.dataset.section;
+      pinnedSettling = true;
+      setActiveNav(pinnedNavSection);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(markPinnedSettled, 750);
     });
   });
 
-  // 用户手动滚动、触摸或按键时立刻打断点击锁并重新校准
-  window.addEventListener("wheel", releaseScrollLockAndCalibrate, { passive: true });
-  window.addEventListener("touchstart", releaseScrollLockAndCalibrate, { passive: true });
+  // 用户手动滚轮、触摸或按键立刻解除点击固定态并跟手校准
+  window.addEventListener("wheel", clearPinnedNavAndCalibrate, { passive: true });
+  window.addEventListener("touchstart", clearPinnedNavAndCalibrate, { passive: true });
   window.addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) {
-      releaseScrollLockAndCalibrate();
+      clearPinnedNavAndCalibrate();
     }
   });
-  window.addEventListener("scrollend", releaseScrollLockAndCalibrate, { passive: true });
-  window.addEventListener("resize", () => requestAnimationFrame(() => updateActiveSectionFromScroll(true)), { passive: true });
+  window.addEventListener("scrollend", markPinnedSettled, { passive: true });
+  window.addEventListener("resize", () => requestAnimationFrame(() => updateActiveSectionFromScroll(false)), { passive: true });
 
   window.addEventListener(
     "scroll",
@@ -1169,7 +1188,11 @@
   // ============================
   const backToTopBtn = document.getElementById("back-to-top");
   backToTopBtn.addEventListener("click", () => {
-    releaseScrollLockAndCalibrate();
+    pinnedNavSection = "tools";
+    pinnedSettling = true;
+    setActiveNav("tools");
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(markPinnedSettled, 750);
     window.scrollTo({
       top: 0,
       behavior: prefersReducedMotion() ? "auto" : "smooth"
