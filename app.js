@@ -48,6 +48,40 @@
     });
   }
 
+  // 首屏轻量编排入场：仅当页面停在顶部且未开启减动效时运行，一旦发生滚动立刻中止并归位，杜绝元素冻隐
+  const revealAnims = [];
+  if (window.scrollY === 0 && !prefersReducedMotion()) {
+    const revealEls = Array.from(document.querySelectorAll(".reveal-item"));
+    revealEls.forEach((el) => {
+      const stagger = Number(el.style.getPropertyValue("--stagger")) || 0;
+      const anim = playMicroMotion(
+        el,
+        [
+          { opacity: 0.01, transform: "translate3d(0, 10px, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" }
+        ],
+        {
+          duration: MOTION.base,
+          delay: stagger * 34,
+          easing: MOTION.easeOut,
+          fill: "backwards"
+        }
+      );
+      if (anim) revealAnims.push(anim);
+    });
+    if (revealAnims.length > 0) {
+      window.addEventListener(
+        "scroll",
+        () => {
+          while (revealAnims.length > 0) {
+            revealAnims.pop().cancel();
+          }
+        },
+        { once: true, passive: true }
+      );
+    }
+  }
+
   // 安全本地存储读写（绝不吞异常谎报成功）
   function readStorage(key) {
     try {
@@ -180,19 +214,22 @@
 
   function clearPinnedNavAndCalibrate() {
     clearTimeout(settleTimer);
-    if (!pinnedNavSection && !pinnedSettling) return;
     pinnedNavSection = null;
     pinnedSettling = false;
     requestAnimationFrame(() => updateActiveSectionFromScroll(true));
   }
 
   navLinks.forEach((link) => {
-    link.addEventListener("click", () => {
+    link.addEventListener("click", (e) => {
+      // 修饰键 / 非主按键（如 Ctrl/Cmd 新标签打开）不改变当前页高亮与滚动锁
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
       pinnedNavSection = link.dataset.section;
       pinnedSettling = true;
       setActiveNav(pinnedNavSection);
       clearTimeout(settleTimer);
-      settleTimer = setTimeout(markPinnedSettled, 750);
+      settleTimer = setTimeout(markPinnedSettled, 260);
     });
   });
 
@@ -205,11 +242,16 @@
     }
   });
   window.addEventListener("scrollend", markPinnedSettled, { passive: true });
-  window.addEventListener("resize", () => requestAnimationFrame(() => updateActiveSectionFromScroll(false)), { passive: true });
+  window.addEventListener("resize", clearPinnedNavAndCalibrate, { passive: true });
 
   window.addEventListener(
     "scroll",
     () => {
+      // 平滑滚动仍在滑行时把停稳定时器顺延，避免长距离滚底前提前解锁
+      if (pinnedSettling) {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(markPinnedSettled, 220);
+      }
       if (!scrollRafPending) {
         scrollRafPending = true;
         requestAnimationFrame(() => updateActiveSectionFromScroll(false));
@@ -669,10 +711,15 @@
   }
 
   function animateDigitSwap() {
+    if (prefersReducedMotion() || typeof pomoTimeEl.animate !== "function") return;
+    const isMidFlight = Boolean(activeWaapiByEl.get(pomoTimeEl));
+    const cs = isMidFlight ? getComputedStyle(pomoTimeEl) : null;
+    const startOpacity = cs ? Number(cs.opacity) || 0.85 : 0.72;
+    const startTransform = cs && cs.transform !== "none" ? cs.transform : "translate3d(0, 4px, 0)";
     playMicroMotion(
       pomoTimeEl,
       [
-        { opacity: 0.72, transform: "translate3d(0, 4px, 0)" },
+        { opacity: startOpacity, transform: startTransform },
         { opacity: 1, transform: "translate3d(0, 0, 0)" }
       ],
       { duration: MOTION.fast, easing: MOTION.easeOut }
@@ -736,17 +783,25 @@
     pomoToggleLabel.textContent = "开始计时";
   }
 
+  function completePomo() {
+    if (pomoCompleted) return;
+    pomoCompleted = true;
+    remainingMs = 0;
+    stopPomoLoop();
+    renderPomo();
+    setPomoState("done", "本轮完成");
+    playGentleChime();
+    showToast("计时结束，起来活动一下肩颈", { duration: 3200 });
+  }
+
   function tickPomo() {
     if (endTimeMs === null) return;
     remainingMs = Math.max(0, endTimeMs - performance.now());
-    renderPomo();
-    if (remainingMs <= 0 && !pomoCompleted) {
-      pomoCompleted = true;
-      stopPomoLoop();
-      setPomoState("done", "本轮完成");
-      playGentleChime();
-      showToast("计时结束，起来活动一下肩颈", { duration: 3200 });
+    if (remainingMs <= 0) {
+      completePomo();
+      return;
     }
+    renderPomo();
   }
 
   document.addEventListener("visibilitychange", () => {
@@ -758,6 +813,10 @@
   pomoToggleBtn.addEventListener("click", () => {
     if (endTimeMs !== null) {
       remainingMs = Math.max(0, endTimeMs - performance.now());
+      if (remainingMs <= 0) {
+        completePomo();
+        return;
+      }
       stopPomoLoop();
       renderPomo();
       setPomoState("paused", "已暂停");
@@ -821,6 +880,7 @@
   const clearNoteBtn = document.getElementById("clear-note-btn");
 
   let draftVersion = 0;
+  let hasLegacyDraftKey = false;
   let saveIndicatorTimer = null;
   let copyConfirmTimer = null;
 
@@ -844,7 +904,10 @@
       if (legacy.ok && legacy.value) {
         scratchpad.value = legacy.value;
         if (writeStorage("elaistar-scratchpad", legacy.value)) {
-          removeStorage("mylab-scratchpad");
+          hasLegacyDraftKey = !removeStorage("mylab-scratchpad");
+        } else {
+          hasLegacyDraftKey = true;
+          setSaveUI("error", "旧草稿未完成迁移");
         }
       }
     } else {
@@ -853,9 +916,16 @@
     updateNoteCount();
   })();
 
+  // 其他标签页修改同一草稿键时，立刻作废当前页未执行的旧撤销
+  window.addEventListener("storage", (e) => {
+    if (e.key === "elaistar-scratchpad" || e.key === "mylab-scratchpad") {
+      draftVersion++;
+      hideToast("draft-undo");
+    }
+  });
+
   scratchpad.addEventListener("input", () => {
-    draftVersion++;
-    // 一旦输入新内容，立即撤掉旧清空产生的撤销提示，防止覆盖新草稿
+    const currentVersion = ++draftVersion;
     hideToast("draft-undo");
     updateNoteCount();
     setSaveUI("saving", "保存中");
@@ -869,7 +939,12 @@
       return;
     }
 
+    if (hasLegacyDraftKey && removeStorage("mylab-scratchpad")) {
+      hasLegacyDraftKey = false;
+    }
+
     saveIndicatorTimer = setTimeout(() => {
+      if (draftVersion !== currentVersion) return;
       setSaveUI("saved", "已存本地");
     }, 320);
   });
@@ -921,15 +996,20 @@
       return;
     }
 
+    clearTimeout(saveIndicatorTimer);
     const backup = scratchpad.value;
-    const removed = removeStorage("elaistar-scratchpad");
-    if (!removed) {
+    const removedNew = removeStorage("elaistar-scratchpad");
+    const legacyStillExists = hasLegacyDraftKey || readStorage("mylab-scratchpad").value !== null;
+    const removedLegacy = legacyStillExists ? removeStorage("mylab-scratchpad") : true;
+
+    if (!removedNew || !removedLegacy) {
       setSaveUI("error", "清空未落盘");
       triggerShake(clearNoteBtn);
-      showToast("无法写入本地存储，清空失败，刷新后旧内容仍会保留", { duration: 3400 });
+      showToast("无法更新本地存储，清空失败，刷新后旧内容仍会保留", { duration: 3400 });
       return;
     }
 
+    hasLegacyDraftKey = false;
     const clearVersion = ++draftVersion;
     scratchpad.value = "";
     updateNoteCount();
@@ -941,6 +1021,13 @@
       duration: 4200,
       onAction: () => {
         if (draftVersion !== clearVersion) return;
+        // 跨标签页兜底校验：如果其他标签页已经写入新草稿，绝不覆盖
+        const external = readStorage("elaistar-scratchpad");
+        if (external.ok && external.value && external.value.length > 0) {
+          showToast("其他标签页已写入新草稿，已取消撤销以避免覆盖", { duration: 3200 });
+          return;
+        }
+        clearTimeout(saveIndicatorTimer);
         draftVersion++;
         scratchpad.value = backup;
         updateNoteCount();
@@ -993,24 +1080,27 @@
       blueprintPanel.hidden = true;
       requestAnimationFrame(() => updateActiveSectionFromScroll(true));
     } else {
-      blueprintCloseAnim = playMicroMotion(
+      const closeAnim = playMicroMotion(
         blueprintGrid,
         [
           { opacity: 1, transform: "translate3d(0, 0, 0)" },
           { opacity: 0, transform: "translate3d(0, -4px, 0)" }
         ],
-        { duration: 140, easing: MOTION.easeExit }
+        { duration: MOTION.fast, easing: MOTION.easeExit }
       );
-      if (blueprintCloseAnim) {
+      blueprintCloseAnim = closeAnim;
+      if (closeAnim) {
         const finalizeBlueprintClose = () => {
+          // 仅允许当前活动关闭动画收尾，防止快速连点时旧 cancel 截断新淡出
+          if (blueprintCloseAnim !== closeAnim) return;
           blueprintCloseAnim = null;
           if (webrtcCard.getAttribute("data-expanded") === "false") {
             blueprintPanel.hidden = true;
             requestAnimationFrame(() => updateActiveSectionFromScroll(true));
           }
         };
-        blueprintCloseAnim.addEventListener("finish", finalizeBlueprintClose, { once: true });
-        blueprintCloseAnim.addEventListener("cancel", finalizeBlueprintClose, { once: true });
+        closeAnim.addEventListener("finish", finalizeBlueprintClose, { once: true });
+        closeAnim.addEventListener("cancel", finalizeBlueprintClose, { once: true });
       } else {
         blueprintPanel.hidden = true;
       }
@@ -1109,6 +1199,7 @@
 
     lockBodyScroll();
     setBackgroundInert(true);
+    modalEl.inert = false;
     modalEl.setAttribute("data-state", "open");
     modalEl.setAttribute("aria-hidden", "false");
     modalPanel.focus({ preventScroll: true });
@@ -1117,12 +1208,13 @@
   function closeModal() {
     if (modalEl.getAttribute("data-state") !== "open") return;
     setBackgroundInert(false);
-    // 先把焦点移出弹窗，再标记 aria-hidden，满足无障碍规范
+    // 先把焦点移出弹窗，再立刻 inert 自身并标记 aria-hidden，消灭关闭过渡空窗聚焦
     if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
       lastTriggerEl.focus({ preventScroll: true });
     } else {
       modalPanel.blur();
     }
+    modalEl.inert = true;
     modalEl.setAttribute("data-state", "closed");
     modalEl.setAttribute("aria-hidden", "true");
     unlockBodyScroll();

@@ -441,22 +441,10 @@ p {
 }
 
 /* ============================
-   首次编排入场（克制且只播一次）
+   首次编排入场（CSS 默认保持可见，由 JS 在首屏无滚动时施加温和 WAAPI 落位，防切屏冻隐）
 ============================ */
-@keyframes settleIn {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 10px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
 .reveal-item {
-  animation: settleIn var(--dur-slow) var(--ease-out) both;
-  animation-delay: calc(var(--stagger, 0) * 38ms);
+  opacity: 1;
 }
 
 /* ============================
@@ -1454,6 +1442,10 @@ p {
     opacity var(--dur-base) var(--ease-out),
     transform var(--dur-base) var(--ease-spring),
     visibility 0s linear 0s;
+}
+
+.toast-action[hidden] {
+  display: none;
 }
 
 .toast-action {
