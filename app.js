@@ -916,11 +916,13 @@
     updateNoteCount();
   })();
 
-  // 其他标签页修改同一草稿键时，立刻作废当前页未执行的旧撤销
+  // 其他标签页修改同一草稿键时，立刻作废当前页未执行的旧撤销并更新保存态，避免卡在「保存中」
   window.addEventListener("storage", (e) => {
     if (e.key === "elaistar-scratchpad" || e.key === "mylab-scratchpad") {
       draftVersion++;
+      clearTimeout(saveIndicatorTimer);
       hideToast("draft-undo");
+      setSaveUI("saved", "其他标签页已更新");
     }
   });
 
@@ -998,11 +1000,12 @@
 
     clearTimeout(saveIndicatorTimer);
     const backup = scratchpad.value;
-    const removedNew = removeStorage("elaistar-scratchpad");
+    // 先删旧键，成功后再删当前键，避免旧键删除失败却提前删掉最新草稿
     const legacyStillExists = hasLegacyDraftKey || readStorage("mylab-scratchpad").value !== null;
     const removedLegacy = legacyStillExists ? removeStorage("mylab-scratchpad") : true;
+    const removedNew = removedLegacy ? removeStorage("elaistar-scratchpad") : false;
 
-    if (!removedNew || !removedLegacy) {
+    if (!removedLegacy || !removedNew) {
       setSaveUI("error", "清空未落盘");
       triggerShake(clearNoteBtn);
       showToast("无法更新本地存储，清空失败，刷新后旧内容仍会保留", { duration: 3400 });
