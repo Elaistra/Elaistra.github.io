@@ -9,6 +9,9 @@ const ICE_SERVERS = [
   { urls: "stun:stun.cloudflare.com:3478" }
 ];
 
+const MAX_HEIGHTS = { 2560: 1440, 1920: 1080, 1280: 720 };
+const DEGRADATION = { detail: "maintain-resolution", motion: "maintain-framerate", balanced: "balanced" };
+const tuneQueues = new WeakMap();
 const $ = id => document.getElementById(id);
 const video = $("video");
 const canHost = !!navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === "function";
@@ -96,7 +99,7 @@ function stopSession(message = "") {
   $("sound").disabled = $("fullscreen").disabled = true;
   $("sound").classList.remove("prompt");
   $("sound").textContent = "开启声音";
-  for (const id of ["resolution", "fps-stat", "rtt"]) $(id).textContent = "—";
+  for (const id of ["resolution", "fps-stat", "bitrate-stat", "rtt"]) $(id).textContent = "—";
   for (const id of ["outgoing", "incoming", "watch-link"]) $(id).value = "";
   $("count").textContent = "当前观看 0 / 2";
   $("public-code").textContent = "";
@@ -213,6 +216,7 @@ $("fullscreen").onclick = async () => {
 };
 function pollStats(s, pc) {
   clearInterval(s.stats);
+  s.lastBytes = s.lastStatsAt = null;
   s.stats = setInterval(async () => {
     try {
       const reports = await pc.getStats();
@@ -226,10 +230,77 @@ function pollStats(s, pc) {
       const width = inbound?.frameWidth || video.videoWidth;
       const height = inbound?.frameHeight || video.videoHeight;
       $("resolution").textContent = width && height ? width + " × " + height : "—";
-      $("fps-stat").textContent = inbound?.framesPerSecond == null ? "—" : inbound.framesPerSecond + " fps";
+      $("fps-stat").textContent = inbound?.framesPerSecond == null ? "—" : Math.round(inbound.framesPerSecond) + " fps";
+      if (inbound?.bytesReceived != null && inbound?.timestamp != null) {
+        if (s.lastBytes != null && inbound.bytesReceived >= s.lastBytes && inbound.timestamp > s.lastStatsAt) {
+          const bps = ((inbound.bytesReceived - s.lastBytes) * 8 * 1000) / (inbound.timestamp - s.lastStatsAt);
+          $("bitrate-stat").textContent = bps >= 1e6 ? (bps / 1e6).toFixed(1) + " Mbps" : Math.round(bps / 1000) + " kbps";
+        }
+        s.lastBytes = inbound.bytesReceived;
+        s.lastStatsAt = inbound.timestamp;
+      }
       $("rtt").textContent = pair?.currentRoundTripTime == null ? "—" : Math.round(1000 * pair.currentRoundTripTime) + " ms";
     } catch { /* A closed connection can still have an outstanding stats request. */ }
   }, 1000);
+}
+function boostAudioSdp(sdp) {
+  if (typeof sdp !== "string") return sdp;
+  const match = sdp.match(/^a=rtpmap:(\d+)\s+opus\/48000\/2\r?$/im);
+  if (!match) return sdp;
+  const pt = match[1];
+  const fmtpRe = new RegExp(`^(a=fmtp:${pt}\\s+[^\\r\\n]+)`, "m");
+  if (!fmtpRe.test(sdp)) return sdp;
+  return sdp.replace(fmtpRe, line => {
+    const extra = [];
+    if (!/\bstereo=/.test(line)) extra.push("stereo=1");
+    if (!/\bsprop-stereo=/.test(line)) extra.push("sprop-stereo=1");
+    if (!/\bmaxaveragebitrate=/.test(line)) extra.push("maxaveragebitrate=128000");
+    return extra.length ? line + ";" + extra.join(";") : line;
+  });
+}
+function preferCodecs(pc, s) {
+  if (!pc || typeof RTCRtpSender === "undefined" || typeof RTCRtpSender.getCapabilities !== "function") return;
+  const caps = RTCRtpSender.getCapabilities("video");
+  if (!caps?.codecs?.length) return;
+  const order = s.hint === "detail" && s.bitrate < 15000000
+    ? ["video/vp9", "video/h264", "video/av1"]
+    : ["video/h264", "video/vp9", "video/av1"];
+  const rank = mime => {
+    const i = order.indexOf(mime.toLowerCase());
+    return i === -1 ? order.length : i;
+  };
+  const sorted = [...caps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType));
+  for (const t of pc.getTransceivers()) {
+    if (t.sender?.track?.kind === "video" && typeof t.setCodecPreferences === "function") {
+      try { t.setCodecPreferences(sorted); } catch {}
+    }
+  }
+}
+function tuneVideoSender(pc, s) {
+  if (!pc || !s?.bitrate) return;
+  const next = (tuneQueues.get(pc) || Promise.resolve()).then(async () => {
+    if (session !== s || pc.signalingState === "closed") return;
+    const sender = pc.getSenders().find(item => item.track?.kind === "video");
+    if (!sender || typeof sender.getParameters !== "function") return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings?.length) params.encodings = [{}];
+      params.encodings[0].maxBitrate = s.bitrate;
+      if (s.fps) params.encodings[0].maxFramerate = s.fps;
+      params.encodings[0].scaleResolutionDownBy = 1;
+      if (DEGRADATION[s.hint]) params.degradationPreference = DEGRADATION[s.hint];
+      await sender.setParameters(params);
+    } catch {
+      try {
+        const fallback = sender.getParameters();
+        if (!fallback.encodings?.length) fallback.encodings = [{}];
+        fallback.encodings[0].maxBitrate = s.bitrate;
+        if (s.fps) fallback.encodings[0].maxFramerate = s.fps;
+        await sender.setParameters(fallback);
+      } catch {}
+    }
+  });
+  tuneQueues.set(pc, next);
 }
 function makePeer(s, id) {
   if (typeof window.Peer !== "function") {
@@ -286,16 +357,27 @@ function acceptViewer(s, conn) {
     if (session !== s || closing || !data) return;
     // The acknowledgment orders data-channel auth ahead of the signaling offer.
     if (authorized && data.type === "ready" && !call) {
-      call = s.peer.call(conn.peer, s.local);
+      call = s.peer.call(conn.peer, s.local, { sdpTransform: boostAudioSdp });
       if (!call) return release();
       s.calls.add(call);
       const pc = call.peerConnection;
       if (pc) {
+        preferCodecs(pc, s);
+        tuneVideoSender(pc, s);
+        pc.addEventListener("signalingstatechange", () => {
+          if (pc.signalingState === "stable") tuneVideoSender(pc, s);
+        });
         pc.addEventListener("connectionstatechange", () => {
-          if (pc.connectionState === "connected") clearTimeout(handshakeTimer);
+          if (pc.connectionState === "connected") {
+            clearTimeout(handshakeTimer);
+            tuneVideoSender(pc, s);
+          }
           if (pc.connectionState === "failed") release();
         });
-        if (pc.connectionState === "connected") clearTimeout(handshakeTimer);
+        if (pc.connectionState === "connected") {
+          clearTimeout(handshakeTimer);
+          tuneVideoSender(pc, s);
+        }
       }
       call.on("close", release);
       call.on("error", release);
@@ -345,7 +427,7 @@ function joinRoom(s) {
     call.on("stream", stream => showRemote(s, stream, call.peerConnection));
     call.on("close", () => { if (session === s) stopSession("对方已停止共享。"); });
     call.on("error", () => { if (session === s) stopSession(timeoutHint); });
-    call.answer();
+    call.answer(undefined, { sdpTransform: boostAudioSdp });
   });
   peer.on("open", () => {
     if (session !== s) return;
@@ -434,6 +516,7 @@ function manualConnection(s) {
     switch (pc.connectionState) {
       case "connected":
         clearTimeout(s.timeout);
+        if (host) tuneVideoSender(pc, s);
         status(host ? "正在共享" : "已连接", "live");
         say("");
         break;
@@ -460,17 +543,36 @@ $("host-form").onsubmit = async event => {
   try {
     const width = Number($("size").value);
     const fps = parseInt($("fps").value, 10);
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: fps } }, audio: $("audio").value === "on"
-    });
+    const bitrate = Number($("bitrate").value);
+    const hint = $("hint").value;
+    s.fps = fps;
+    s.bitrate = bitrate;
+    s.hint = hint;
+    const wantAudio = $("audio").value === "on";
+    const audioOpts = wantAudio
+      ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 }
+      : false;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: fps } }, audio: audioOpts
+      });
+    } catch (err) {
+      if (wantAudio && ["OverconstrainedError", "TypeError"].includes(err.name)) {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: fps } }, audio: true
+        });
+      } else throw err;
+    }
     if (s !== session) { stream.getTracks().forEach(t => t.stop()); return; }
     s.local = stream;
     const track = stream.getVideoTracks()[0];
+    if ("contentHint" in track) track.contentHint = hint === "balanced" ? "" : hint;
     track.addEventListener("ended", () => { if (session === s) stopSession(); }, { once: true });
     const limits = { frameRate: { max: fps } };
-    if (width) {
+    if (width && MAX_HEIGHTS[width]) {
       limits.width = { max: width };
-      limits.height = { max: width === 1920 ? 1080 : 720 };
+      limits.height = { max: MAX_HEIGHTS[width] };
     }
     try {
       await track.applyConstraints(limits);
@@ -485,8 +587,12 @@ $("host-form").onsubmit = async event => {
     } else {
       const pc = manualConnection(s);
       stream.getTracks().forEach(t => pc.addTrack(t, stream));
+      preferCodecs(pc, s);
+      tuneVideoSender(pc, s);
       status("生成口令中", "busy");
-      await gather(s, await pc.createOffer());
+      const offer = await pc.createOffer();
+      offer.sdp = boostAudioSdp(offer.sdp);
+      await gather(s, offer);
       if (s !== session) return;
       s.offerReady = true;
       status("等待回应口令", "busy");
@@ -526,7 +632,9 @@ $("apply").onclick = async () => {
         else play();
       };
       await pc.setRemoteDescription(description);
-      await gather(s, await pc.createAnswer());
+      const answer = await pc.createAnswer();
+      answer.sdp = boostAudioSdp(answer.sdp);
+      await gather(s, answer);
       if (session !== s) return;
       status("等待共享方确认", "busy");
       say("请将回应口令发回给共享方。");

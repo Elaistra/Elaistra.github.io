@@ -86,7 +86,7 @@
         </div>
         <div class="bar"><span class="signal" id="connection" role="status">未连接</span><span id="count" hidden>当前观看 0 / 2</span></div>
         <div id="viewer-tools" hidden>
-          <dl class="metrics"><div><dt>分辨率</dt><dd id="resolution">—</dd></div><div><dt>帧率</dt><dd id="fps-stat">—</dd></div><div><dt>往返延迟</dt><dd id="rtt">—</dd></div></dl>
+          <dl class="metrics"><div><dt>分辨率</dt><dd id="resolution">—</dd></div><div><dt>帧率</dt><dd id="fps-stat">—</dd></div><div><dt>码率</dt><dd id="bitrate-stat">—</dd></div><div><dt>往返延迟</dt><dd id="rtt">—</dd></div></dl>
           <div class="actions"><button class="btn btn-ghost" id="sound" disabled>开启声音</button><button class="btn btn-ghost" id="fullscreen" disabled>全屏观看</button><button class="btn btn-ghost" id="disconnect" disabled>断开连接</button></div>
         </div>
       </section>
@@ -94,8 +94,10 @@
         <h2 class="card-title" id="panel-title">共享设置</h2>
         <label>连接方式<select id="mode"><option value="link">链接邀请码模式（默认）</option><option value="manual">手动口令直连（免海外信令兜底）</option></select></label>
         <form id="host-form">
-          <div class="pair"><label>分辨率上限<select id="size"><option value="0">原始分辨率</option><option value="1920">1080p</option><option value="1280">720p</option></select></label>
-          <label>帧率<select id="fps"><option>30 fps</option><option>60 fps</option><option>15 fps</option></select></label></div>
+          <div class="pair"><label>分辨率上限<select id="size"><option value="0">原始分辨率</option><option value="2560">2K (1440p)</option><option value="1920">1080p</option><option value="1280">720p</option></select></label>
+          <label>帧率<select id="fps"><option value="60" selected>60 fps</option><option value="30">30 fps</option><option value="120">120 fps</option><option value="15">15 fps</option></select></label></div>
+          <div class="pair"><label>码率上限<select id="bitrate"><option value="8000000" selected>高清 8 Mbps</option><option value="15000000">极清 15 Mbps</option><option value="25000000">拉满 25 Mbps</option><option value="4000000">标准 4 Mbps</option><option value="2000000">省流 2 Mbps</option></select></label>
+          <label>画质偏好<select id="hint"><option value="detail" selected>清晰优先</option><option value="motion">流畅优先</option><option value="balanced">自动均衡</option></select></label></div>
           <label>画面声音<select id="audio"><option value="off">关闭声音</option><option value="on">尝试共享系统或标签页声音</option></select></label>
           <div id="host-auth"><label for="host-code">邀请码（6–32 个字符）</label><div class="input-row"><input id="host-code" type="password" autocomplete="off" minlength="6" maxlength="32" required><button class="btn btn-ghost" type="button" data-reveal="host-code">显示</button><button class="btn btn-ghost" type="button" id="random">随机生成</button></div></div>
           <button class="btn btn-primary" id="start">选择屏幕并共享</button>

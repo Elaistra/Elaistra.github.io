@@ -31,7 +31,7 @@
 .signal::before { display: inline-block; content: ""; background: var(--text-muted); width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; }
 .signal[data-state="live"]::before { background: var(--success); }
 .signal[data-state="busy"]::before { background: var(--warn); }
-.metrics { display: grid; grid-template-columns: repeat(3,1fr); margin: 0; padding: 12px 10px; border-block: 1px solid var(--border); }
+.metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; margin: 0; padding: 12px 10px; border-block: 1px solid var(--border); }
 .metrics dd { margin: 0; font: 600 14px/1.8 var(--font-mono); font-variant-numeric: tabular-nums; }
 .settings, .settings form, #manual-input, #manual-output, #share-box { display: grid; gap: 14px; }
 .settings { padding: 22px; }
@@ -44,7 +44,7 @@
 }
 .settings label > :is(input,select,textarea) { margin-top: 5px; }
 .settings textarea { resize: vertical; height: 70px; font-family: var(--font-mono); }
-.pair { display: grid; grid-template-columns: 1.5fr 1fr; gap: 10px; }
+.pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .input-row, .actions { gap: 6px; }
 .input-row input { flex: 1; }
 .actions { flex-wrap: wrap; }
@@ -54,6 +54,7 @@
 .shake { animation: shake var(--dur-base) var(--ease-out); }
 @keyframes shake { 25%,75% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
 @media (max-width: 760px) { .studio { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 640px) { .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; } }
 @media (max-width: 640px), (pointer: coarse) {
   .settings :is(input,select,textarea) { font-size: 16px; }
 }

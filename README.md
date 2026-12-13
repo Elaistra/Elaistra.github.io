@@ -19,7 +19,7 @@ python -m http.server 4173 --bind 127.0.0.1
 
 ## 屏幕共享
 
-打开 `/share/`，用桌面 Chrome 或 Edge 选择屏幕、窗口或标签页，将观看链接和邀请码发给好友。手机可打开链接观看。发起共享需要 HTTPS 或 localhost，能否采集声音取决于浏览器和所选来源。单个链接房间可同时容纳两位观众。关闭页面或点击浏览器的停止共享按钮会结束房间。
+打开 `/share/`，用桌面 Chrome 或 Edge 选择屏幕、窗口或标签页，可按需选择原始分辨率/2K/1080p/720p、最高 120 fps 尝试档、2–25 Mbps 码率上限与清晰/流畅编码偏好，并将观看链接和邀请码发给好友。手机可打开链接观看。发起共享需要 HTTPS 或 localhost，能否采集声音取决于浏览器和所选来源。单个链接房间可同时容纳两位观众。关闭页面或点击浏览器的停止共享按钮会结束房间。
 
 默认模式通过公共 PeerServer 交换连接信息，屏幕流使用 WebRTC 直连。PeerJS 1.5.5 随站点保存在 `share/vendor/`。以后迁移到国内自建 PeerServer，在 `share/share.js` 顶部的 `SIGNALING_CONFIG` 中设置 `host`、`port`、`path` 和 `secure`，收发双方使用同一配置。紧邻的 `ICE_SERVERS` 管理 STUN 服务。
 
