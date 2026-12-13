@@ -26,6 +26,14 @@ function randomCode(length) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   return Array.from(crypto.getRandomValues(new Uint8Array(length)), n => alphabet[n % alphabet.length]).join("");
 }
+function cleanTitle(value) {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 40) : "";
+}
+function applyTitle(title) {
+  const text = cleanTitle(title);
+  $("page-title").textContent = text || "屏幕共享";
+  document.title = (text || "屏幕共享") + " | Elaistar";
+}
 function status(text, state = "idle") {
   $("connection").textContent = text;
   $("connection").dataset.state = state;
@@ -103,6 +111,7 @@ function stopSession(message = "") {
   for (const id of ["outgoing", "incoming", "watch-link"]) $(id).value = "";
   $("count").textContent = "当前观看 0 / 2";
   $("public-code").textContent = "";
+  applyTitle(host ? $("room-title").value : "");
   status("未连接");
   say(message || (host && !canHost ? hostHint : ""));
   render();
@@ -135,7 +144,8 @@ for (const button of document.querySelectorAll("[data-copy]")) {
   let reset;
   button.onclick = async () => {
     const target = button.dataset.copy;
-    const text = target === "invite" ? $("watch-link").value + "\n邀请码：" + $("public-code").textContent : $(target).value;
+    const prefix = session?.title ? "【" + session.title + "】\n" : "";
+    const text = target === "invite" ? prefix + $("watch-link").value + "\n邀请码：" + $("public-code").textContent : $(target).value;
     try {
       await navigator.clipboard.writeText(text);
       button.textContent = "✓ 已复制";
@@ -162,14 +172,22 @@ syncTheme();
 
 function normalizeRoom() {
   const raw = $("room").value.trim();
-  try { $("room").value = new URL(raw).searchParams.get("room") || raw; }
-  catch { $("room").value = raw; }
+  try {
+    const parsed = new URL(raw);
+    const title = cleanTitle(parsed.searchParams.get("title") || "");
+    if (title && !session) applyTitle(title);
+    $("room").value = parsed.searchParams.get("room") || raw;
+  } catch { $("room").value = raw; }
 }
+$("room-title").addEventListener("input", () => { if (host && !session) applyTitle($("room-title").value); });
 $("room").addEventListener("input", () => { if ($("room").value.includes("?room=")) normalizeRoom(); });
-const invited = new URL(location.href).searchParams.get("room");
+const initialParams = new URL(location.href).searchParams;
+const invited = initialParams.get("room");
+const invitedTitle = cleanTitle(initialParams.get("title") || "");
 if (invited) {
   switchRole(false);
   $("room").value = invited;
+  if (invitedTitle) applyTitle(invitedTitle);
   say("已识别共享房间，输入邀请码即可观看");
   $("viewer-code").focus();
 } else stopSession();
@@ -396,7 +414,7 @@ function acceptViewer(s, conn) {
     handshakeTimer = setTimeout(release, 12000);
     s.viewers.set(conn.peer, conn);
     $("count").textContent = "当前观看 " + s.viewers.size + " / 2";
-    conn.send({ type: "auth-ok" });
+    conn.send({ type: "auth-ok", title: s.title || "" });
   });
 }
 function hostRoom(s) {
@@ -408,6 +426,7 @@ function hostRoom(s) {
     clearTimeout(s.timeout);
     const url = new URL(location.pathname, location.origin);
     url.searchParams.set("room", id);
+    if (s.title) url.searchParams.set("title", s.title);
     s.link = url.href;
     $("watch-link").value = s.link;
     $("public-code").textContent = s.code;
@@ -457,6 +476,8 @@ function joinRoom(s) {
         case "room-full": stopSession("房间已满，已有两位观众。"); break;
         case "auth-ok":
           authenticated = true;
+          s.title = cleanTitle(reply.title || "");
+          applyTitle(s.title);
           deadline(s);
           conn.send({ type: "ready" });
           break;
@@ -474,9 +495,12 @@ $("join-form").onsubmit = event => {
 };
 
 
-function encodeDescription(description) {
+function encodeDescription(description, title = "") {
   const { type, sdp } = description;
-  const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, type, sdp }));
+  const payload = { v: 1, type, sdp };
+  const clean = cleanTitle(title);
+  if (clean) payload.title = clean;
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
   return btoa(Array.from(bytes, n => String.fromCharCode(n)).join(""));
 }
 function decodeDescription(value, expected) {
@@ -485,7 +509,7 @@ function decodeDescription(value, expected) {
   if (data?.v !== 1 || data.type !== expected || typeof data.sdp !== "string" || !data.sdp.startsWith("v=0")) {
     throw new Error("Invalid session description");
   }
-  return { type: expected, sdp: data.sdp };
+  return { type: expected, sdp: data.sdp, title: cleanTitle(data.title || "") };
 }
 async function gather(s, description) {
   const pc = s.pc;
@@ -506,7 +530,7 @@ async function gather(s, description) {
       changed();
     });
   }
-  if (s === session) $("outgoing").value = encodeDescription(pc.localDescription);
+  if (s === session) $("outgoing").value = encodeDescription(pc.localDescription, host ? s.title : "");
 }
 function manualConnection(s) {
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
@@ -539,6 +563,8 @@ $("host-form").onsubmit = async event => {
   }
   const s = begin();
   s.code = hostCode;
+  s.title = cleanTitle($("room-title").value);
+  applyTitle(s.title);
   status("等待选择屏幕", "busy");
   try {
     const width = Number($("size").value);
@@ -614,7 +640,7 @@ $("apply").onclick = async () => {
   $("apply").disabled = true;
   try {
     if (host) {
-      await s.pc.setRemoteDescription(description);
+      await s.pc.setRemoteDescription({ type: description.type, sdp: description.sdp });
       if (session !== s) return;
       s.applied = true;
       if (s.pc.connectionState !== "connected") {
@@ -623,6 +649,10 @@ $("apply").onclick = async () => {
       }
       say("");
     } else {
+      if (description.title) {
+        s.title = description.title;
+        applyTitle(s.title);
+      }
       const pc = manualConnection(s);
       pc.ontrack = event => {
         if (event.track.kind !== "video") return;
@@ -631,7 +661,7 @@ $("apply").onclick = async () => {
         if (event.track.muted) event.track.addEventListener("unmute", play, { once: true });
         else play();
       };
-      await pc.setRemoteDescription(description);
+      await pc.setRemoteDescription({ type: description.type, sdp: description.sdp });
       const answer = await pc.createAnswer();
       answer.sdp = boostAudioSdp(answer.sdp);
       await gather(s, answer);
