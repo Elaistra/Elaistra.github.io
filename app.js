@@ -1,11 +1,82 @@
 (() => {
   "use strict";
 
+  // 统一动效常量来源（与 style.css tokens 严格一致）
+  const MOTION = {
+    fast: 180,
+    base: 260,
+    shake: 280,
+    easeOut: "cubic-bezier(0.22, 1, 0.36, 1)",
+    easeSpring: "cubic-bezier(0.32, 1.18, 0.45, 1)",
+    easeExit: "cubic-bezier(0.4, 0, 1, 1)"
+  };
+
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const prefersReducedMotion = () => reducedMotionQuery.matches;
 
+  // 统一追踪活动中的 WAAPI 动画：支持随时打断，并在系统开启减动效时立即中止
+  const activeWaapiByEl = new WeakMap();
+  const runningWaapi = new Set();
+
+  function playMicroMotion(el, keyframes, options) {
+    if (!el || prefersReducedMotion() || typeof el.animate !== "function") return null;
+    const prev = activeWaapiByEl.get(el);
+    if (prev) {
+      runningWaapi.delete(prev);
+      prev.cancel();
+    }
+    const anim = el.animate(keyframes, options);
+    activeWaapiByEl.set(el, anim);
+    runningWaapi.add(anim);
+    const cleanup = () => {
+      runningWaapi.delete(anim);
+      if (activeWaapiByEl.get(el) === anim) activeWaapiByEl.delete(el);
+    };
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
+    return anim;
+  }
+
+  function cancelAllMicroMotions() {
+    runningWaapi.forEach((anim) => anim.cancel());
+    runningWaapi.clear();
+  }
+
+  if (typeof reducedMotionQuery.addEventListener === "function") {
+    reducedMotionQuery.addEventListener("change", (e) => {
+      if (e.matches) cancelAllMicroMotions();
+    });
+  }
+
+  // 安全本地存储读写（绝不吞异常谎报成功）
+  function readStorage(key) {
+    try {
+      return { ok: true, value: localStorage.getItem(key) };
+    } catch (_) {
+      return { ok: false, value: null };
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function removeStorage(key) {
+    try {
+      localStorage.removeItem(key);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ============================
-  // 1. 主题切换（平滑表面过渡 + 太阳/月亮图标形变）
+  // 1. 主题切换（不覆写控件 transform 动画）
   // ============================
   const themeToggleBtn = document.getElementById("theme-toggle");
   const themeLabelEl = document.getElementById("theme-label");
@@ -31,17 +102,15 @@
       clearTimeout(themeTransitionTimer);
       themeTransitionTimer = setTimeout(() => {
         document.documentElement.classList.remove("theme-transitioning");
-      }, 280);
+      }, MOTION.base + 20);
     }
 
     syncThemeUI(next);
-    try {
-      localStorage.setItem("elaistar-theme", next);
-    } catch (_) {}
+    writeStorage("elaistar-theme", next);
   });
 
   // ============================
-  // 2. 顶部导航滑动胶囊指示器（等宽纯 GPU translate3d + 零重排测量）
+  // 2. 顶部导航滑动胶囊（打断即解锁 + aria-current 同步）
   // ============================
   const navEl = document.getElementById("site-nav");
   const navLinks = Array.from(document.querySelectorAll(".nav-link"));
@@ -51,77 +120,89 @@
 
   let activeSectionId = navLinks[0] ? navLinks[0].dataset.section : "";
   let scrollLockUntil = 0;
+  let scrollLockRecalibrateTimer = null;
+  let scrollRafPending = false;
 
   function setActiveNav(sectionId) {
     activeSectionId = sectionId;
     navLinks.forEach((link) => {
       const match = link.dataset.section === sectionId;
       link.classList.toggle("is-active", match);
-      if (match && navEl) {
-        navEl.style.setProperty("--nav-idx", link.dataset.index || "0");
+      if (match) {
+        link.setAttribute("aria-current", "location");
+        if (navEl) navEl.style.setProperty("--nav-idx", link.dataset.index || "0");
+      } else {
+        link.removeAttribute("aria-current");
       }
     });
   }
 
-  navLinks.forEach((link) => {
-    link.addEventListener("click", () => {
-      scrollLockUntil = performance.now() + 650;
-      setActiveNav(link.dataset.section);
-    });
-  });
-
-  // 滚动联动：根据视口顶部基准线同步当前导航段落
-  let scrollRafPending = false;
-  function updateActiveSectionFromScroll() {
+  function updateActiveSectionFromScroll(force = false) {
     scrollRafPending = false;
-    if (performance.now() < scrollLockUntil) return;
+    if (!force && performance.now() < scrollLockUntil) return;
 
-    const anchorY = 140;
+    const headerHeight = document.getElementById("site-header")?.getBoundingClientRect().height || 64;
+    const anchorY = headerHeight + 56;
     let current = trackedSections[0] ? trackedSections[0].id : "";
+
     for (const sec of trackedSections) {
       const rect = sec.getBoundingClientRect();
       if (rect.top <= anchorY) {
         current = sec.id;
       }
     }
+
     if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24) {
       current = trackedSections[trackedSections.length - 1]?.id || current;
     }
+
     if (current && current !== activeSectionId) {
       setActiveNav(current);
     }
   }
+
+  function releaseScrollLockAndCalibrate() {
+    if (scrollLockUntil === 0) return;
+    scrollLockUntil = 0;
+    clearTimeout(scrollLockRecalibrateTimer);
+    requestAnimationFrame(() => updateActiveSectionFromScroll(true));
+  }
+
+  navLinks.forEach((link) => {
+    link.addEventListener("click", () => {
+      scrollLockUntil = performance.now() + 700;
+      setActiveNav(link.dataset.section);
+      clearTimeout(scrollLockRecalibrateTimer);
+      scrollLockRecalibrateTimer = setTimeout(releaseScrollLockAndCalibrate, 720);
+    });
+  });
+
+  // 用户手动滚动、触摸或按键时立刻打断点击锁并重新校准
+  window.addEventListener("wheel", releaseScrollLockAndCalibrate, { passive: true });
+  window.addEventListener("touchstart", releaseScrollLockAndCalibrate, { passive: true });
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) {
+      releaseScrollLockAndCalibrate();
+    }
+  });
+  window.addEventListener("scrollend", releaseScrollLockAndCalibrate, { passive: true });
+  window.addEventListener("resize", () => requestAnimationFrame(() => updateActiveSectionFromScroll(true)), { passive: true });
 
   window.addEventListener(
     "scroll",
     () => {
       if (!scrollRafPending) {
         scrollRafPending = true;
-        requestAnimationFrame(updateActiveSectionFromScroll);
+        requestAnimationFrame(() => updateActiveSectionFromScroll(false));
       }
     },
     { passive: true }
   );
 
-  setActiveNav(activeSectionId);
+  requestAnimationFrame(() => updateActiveSectionFromScroll(true));
 
   // ============================
-  // 通用零重排微动效触发器（Web Animations API，天然可打断）
-  // ============================
-  const activeWaapi = new WeakMap();
-  function playMicroMotion(el, keyframes, options) {
-    if (!el || prefersReducedMotion() || typeof el.animate !== "function") return;
-    const prev = activeWaapi.get(el);
-    if (prev) prev.cancel();
-    const anim = el.animate(keyframes, options);
-    activeWaapi.set(el, anim);
-    anim.onfinish = () => {
-      if (activeWaapi.get(el) === anim) activeWaapi.delete(el);
-    };
-  }
-
-  // ============================
-  // 3. 实时时钟 + 可打断 HUD Toast（支持撤销按钮）
+  // 3. 实时时钟 + 可打断 HUD Toast（支持模式标记防误撤）
   // ============================
   const clockEl = document.getElementById("live-clock");
   function updateClock() {
@@ -139,18 +220,24 @@
   const toastActionBtn = document.getElementById("toast-action");
   let toastTimer = null;
   let toastActionHandler = null;
+  let toastTag = "";
 
-  function hideToast() {
+  function hideToast(expectedTag = "") {
+    if (expectedTag && toastTag !== expectedTag) return;
+    clearTimeout(toastTimer);
     toastEl.setAttribute("data-state", "closed");
     toastActionHandler = null;
+    toastTag = "";
+    toastActionBtn.hidden = true;
   }
 
   function showToast(message, options = {}) {
-    const { actionLabel = "", onAction = null, duration = 2200 } = options;
+    const { actionLabel = "", onAction = null, duration = 2200, tag = "" } = options;
     const alreadyOpen = toastEl.getAttribute("data-state") === "open";
 
     toastTextEl.textContent = message;
     toastActionHandler = onAction;
+    toastTag = tag;
 
     if (actionLabel && onAction) {
       toastActionBtn.textContent = actionLabel;
@@ -169,17 +256,16 @@
           { transform: "translate3d(-50%, -2px, 0) scale(1.03)" },
           { transform: "translate3d(-50%, 0, 0) scale(1)" }
         ],
-        { duration: 180, easing: "cubic-bezier(0.32, 1.18, 0.45, 1)" }
+        { duration: MOTION.fast, easing: MOTION.easeSpring }
       );
     }
 
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, duration);
+    toastTimer = setTimeout(() => hideToast(), duration);
   }
 
   toastActionBtn.addEventListener("click", () => {
     const fn = toastActionHandler;
-    clearTimeout(toastTimer);
     hideToast();
     if (typeof fn === "function") fn();
   });
@@ -195,12 +281,12 @@
         { transform: "translate3d(2px, 0, 0)", offset: 0.88 },
         { transform: "translate3d(0, 0, 0)" }
       ],
-      { duration: 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      { duration: MOTION.shake, easing: MOTION.easeOut }
     );
   }
 
   // ============================
-  // 4. 本地图片压缩 / 转格式（跟手滑块 + 防竞态版本令牌）
+  // 4. 本地图片压缩 / 转格式（全链路版本快照 + 原子结果提交 + PNG 禁用滑杆）
   // ============================
   const dropzone = document.getElementById("dropzone");
   const dropzoneTitle = document.getElementById("dropzone-title");
@@ -208,6 +294,7 @@
   const imgInput = document.getElementById("img-input");
   const imgPreview = document.getElementById("img-preview");
   const imgFormat = document.getElementById("img-format");
+  const qualityField = document.getElementById("quality-field");
   const imgQuality = document.getElementById("img-quality");
   const qualityValue = document.getElementById("quality-value");
   const imgMaxWidth = document.getElementById("img-max-width");
@@ -216,24 +303,28 @@
   const downloadImgLabel = document.getElementById("download-img-label");
   const resetImgBtn = document.getElementById("reset-img-btn");
 
-  let sourceFile = null;
-  let sourceImage = null;
-  let compressedBlob = null;
-  let previewUrl = null;
-  let compressJobId = 0;
+  let activeAsset = null;   // { version, image, name, size }
+  let readyResult = null;   // { url, blob, name, format, width, height, sourceSize }
+  let assetVersion = 0;
+  let encodeVersion = 0;
+  let activeReader = null;
   let compressDebounceTimer = null;
   let errorResetTimer = null;
   let downloadConfirmTimer = null;
 
-  function syncSliderFill() {
+  function syncQualityControl() {
+    const isPng = imgFormat.value === "image/png";
+    imgQuality.disabled = isPng;
+    qualityField.classList.toggle("is-disabled", isPng);
+
     const min = Number(imgQuality.min);
     const max = Number(imgQuality.max);
     const val = Number(imgQuality.value);
     const pct = ((val - min) / (max - min)) * 100;
     imgQuality.style.setProperty("--slider-pct", `${pct}%`);
-    qualityValue.textContent = `${val}%`;
+    qualityValue.textContent = isPng ? "无损（PNG 固定）" : `${val}%`;
   }
-  syncSliderFill();
+  syncQualityControl();
 
   function formatBytes(bytes) {
     if (bytes < 1024) return `${bytes} B`;
@@ -249,22 +340,53 @@
         { transform: "scale(1.005)", offset: 0.5 },
         { transform: "scale(1)" }
       ],
-      { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      { duration: MOTION.fast, easing: MOTION.easeOut }
     );
   }
 
-  function runCompress() {
-    if (!sourceImage || !sourceFile) return;
+  function revokeReadyResult() {
+    if (readyResult && readyResult.url) {
+      URL.revokeObjectURL(readyResult.url);
+    }
+    readyResult = null;
+  }
 
-    const jobId = ++compressJobId;
+  function markCompressorBusy(message) {
+    dropzone.setAttribute("data-busy", "true");
+    downloadImgBtn.disabled = true;
+    downloadImgBtn.classList.remove("is-confirmed");
+    downloadImgLabel.textContent = "下载处理结果";
+    clearTimeout(downloadConfirmTimer);
+    compressStats.textContent = message;
+  }
+
+  function showDropError(msg) {
+    dropzone.setAttribute("data-busy", "false");
+    dropzone.setAttribute("data-state", activeAsset && readyResult ? "ready" : "error");
+    triggerShake(dropzone);
+    showToast(msg);
+    clearTimeout(errorResetTimer);
+    if (!activeAsset) {
+      errorResetTimer = setTimeout(() => {
+        if (!activeAsset) dropzone.setAttribute("data-state", "idle");
+      }, 900);
+    }
+  }
+
+  function runCompressForSnapshot(assetSnap) {
+    if (!assetSnap || assetSnap.version !== assetVersion) return;
+
+    const currentEncodeVersion = ++encodeVersion;
     const format = imgFormat.value;
     const quality = Number(imgQuality.value) / 100;
     const maxWidth = Number(imgMaxWidth.value);
 
-    let targetW = sourceImage.naturalWidth;
-    let targetH = sourceImage.naturalHeight;
+    markCompressorBusy("正在本地处理图片...");
+
+    let targetW = assetSnap.image.naturalWidth;
+    let targetH = assetSnap.image.naturalHeight;
     if (maxWidth > 0 && targetW > maxWidth) {
-      targetH = Math.round((targetH * maxWidth) / targetW);
+      targetH = Math.max(1, Math.round((targetH * maxWidth) / targetW));
       targetW = maxWidth;
     }
 
@@ -273,34 +395,58 @@
     canvas.height = targetH;
     const ctx = canvas.getContext("2d");
 
+    if (!ctx) {
+      if (currentEncodeVersion === encodeVersion) {
+        dropzone.setAttribute("data-busy", "false");
+        compressStats.textContent = "浏览器画布初始化失败，请重试或缩小图片尺寸。";
+        showDropError("当前图片尺寸过大或画布不可用");
+      }
+      return;
+    }
+
     if (format === "image/jpeg") {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, targetW, targetH);
     }
-    ctx.drawImage(sourceImage, 0, 0, targetW, targetH);
+    ctx.drawImage(assetSnap.image, 0, 0, targetW, targetH);
 
     canvas.toBlob(
       (blob) => {
-        // 如果拖动期间已有更新任务，丢弃过期结果防闪烁
-        if (jobId !== compressJobId || !blob) return;
+        // 严格校验资产版本与编码版本，任何过期回调直接丢弃
+        if (assetSnap.version !== assetVersion || currentEncodeVersion !== encodeVersion) {
+          return;
+        }
 
-        compressedBlob = blob;
+        dropzone.setAttribute("data-busy", "false");
+
+        if (!blob) {
+          compressStats.textContent = "图片编码失败，请尝试切换格式或降低尺寸。";
+          showDropError("当前浏览器无法输出所选格式");
+          return;
+        }
+
         const nextUrl = URL.createObjectURL(blob);
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        previewUrl = nextUrl;
+        revokeReadyResult();
+        readyResult = {
+          url: nextUrl,
+          blob,
+          name: assetSnap.name,
+          format: blob.type || format,
+          width: targetW,
+          height: targetH,
+          sourceSize: assetSnap.size
+        };
 
         imgPreview.src = nextUrl;
         dropzone.setAttribute("data-state", "ready");
 
-        const savedPct = ((1 - blob.size / sourceFile.size) * 100).toFixed(1);
-        const isSmaller = blob.size <= sourceFile.size;
+        const savedPct = assetSnap.size > 0 ? ((1 - blob.size / assetSnap.size) * 100).toFixed(1) : "0.0";
+        const isSmaller = blob.size <= assetSnap.size;
         const badgeClass = isSmaller ? "is-good" : "is-warn";
-        const badgeText = isSmaller
-          ? `减小 ${savedPct}%`
-          : `增大 ${Math.abs(savedPct)}%`;
+        const badgeText = isSmaller ? `减小 ${savedPct}%` : `增大 ${Math.abs(savedPct)}%`;
 
         compressStats.innerHTML =
-          `原图 <strong>${formatBytes(sourceFile.size)}</strong>，输出 <strong>${formatBytes(blob.size)}</strong>（${targetW} × ${targetH}）` +
+          `原图 <strong>${formatBytes(assetSnap.size)}</strong>，输出 <strong>${formatBytes(blob.size)}</strong>（${targetW} × ${targetH}）` +
           `<span class="stat-badge ${badgeClass}">${badgeText}</span>`;
         pulseStats();
 
@@ -308,24 +454,21 @@
         resetImgBtn.disabled = false;
       },
       format,
-      quality
+      format === "image/png" ? undefined : quality
     );
   }
 
-  function scheduleCompress() {
+  function invalidateAndScheduleCompress(delayMs) {
+    if (!activeAsset) return;
+    encodeVersion++;
     clearTimeout(compressDebounceTimer);
-    compressDebounceTimer = setTimeout(runCompress, 70);
-  }
-
-  function showDropError(msg) {
-    dropzone.setAttribute("data-state", sourceImage ? "ready" : "error");
-    triggerShake(dropzone);
-    showToast(msg);
-    clearTimeout(errorResetTimer);
-    if (!sourceImage) {
-      errorResetTimer = setTimeout(() => {
-        if (!sourceImage) dropzone.setAttribute("data-state", "idle");
-      }, 900);
+    revokeReadyResult();
+    markCompressorBusy("参数已更新，正在重新处理...");
+    const snap = activeAsset;
+    if (delayMs <= 0) {
+      runCompressForSnapshot(snap);
+    } else {
+      compressDebounceTimer = setTimeout(() => runCompressForSnapshot(snap), delayMs);
     }
   }
 
@@ -336,20 +479,62 @@
       return;
     }
 
-    sourceFile = file;
+    if (activeReader) {
+      try {
+        activeReader.abort();
+      } catch (_) {}
+      activeReader = null;
+    }
+
+    clearTimeout(compressDebounceTimer);
+    const currentAssetVersion = ++assetVersion;
+    encodeVersion++;
+    activeAsset = null;
+    revokeReadyResult();
+    imgPreview.removeAttribute("src");
+    resetImgBtn.disabled = false;
+    markCompressorBusy("正在读取并解码图片...");
+
+    const fileName = file.name || "image";
+    const fileSize = file.size;
+
     const reader = new FileReader();
+    activeReader = reader;
+
     reader.onload = (e) => {
+      if (currentAssetVersion !== assetVersion) return;
+      activeReader = null;
+
       const img = new Image();
       img.onload = () => {
-        sourceImage = img;
-        runCompress();
+        if (currentAssetVersion !== assetVersion) return;
+        activeAsset = {
+          version: currentAssetVersion,
+          image: img,
+          name: fileName,
+          size: fileSize
+        };
+        runCompressForSnapshot(activeAsset);
       };
       img.onerror = () => {
-        sourceFile = null;
+        if (currentAssetVersion !== assetVersion) return;
+        activeAsset = null;
+        resetImgBtn.disabled = true;
+        compressStats.textContent = "图片解码失败，请换一张有效的图片文件。";
         showDropError("这张图片无法解码，请换一张试试");
       };
       img.src = e.target.result;
     };
+
+    reader.onerror = () => {
+      if (currentAssetVersion !== assetVersion) return;
+      activeReader = null;
+      activeAsset = null;
+      resetImgBtn.disabled = true;
+      compressStats.textContent = "读取本地文件失败，请重试。";
+      showDropError("文件读取失败，请重新选择");
+    };
+
     reader.readAsDataURL(file);
   }
 
@@ -357,7 +542,7 @@
 
   dropzone.addEventListener("dragover", (e) => {
     e.preventDefault();
-    if (!sourceImage) {
+    if (!activeAsset) {
       dropzoneTitle.textContent = "松开鼠标即可本地压缩";
       dropzoneHint.textContent = "图片仅在当前浏览器处理";
     }
@@ -368,32 +553,40 @@
     if (dropzone.contains(e.relatedTarget)) return;
     dropzoneTitle.textContent = "点击选图，或直接拖到这里";
     dropzoneHint.textContent = "支持 PNG、JPG、WebP，全程离线转换";
-    dropzone.setAttribute("data-state", sourceImage ? "ready" : "idle");
+    dropzone.setAttribute("data-state", activeAsset && readyResult ? "ready" : "idle");
   });
 
   dropzone.addEventListener("drop", (e) => {
     e.preventDefault();
     dropzoneTitle.textContent = "点击选图，或直接拖到这里";
     dropzoneHint.textContent = "支持 PNG、JPG、WebP，全程离线转换";
-    dropzone.setAttribute("data-state", sourceImage ? "ready" : "idle");
+    dropzone.setAttribute("data-state", activeAsset && readyResult ? "ready" : "idle");
     loadImageFile(e.dataTransfer.files[0]);
   });
 
-  // 滑块数字与填充零延迟跟手，实际 Canvas 压缩轻量节流防掉帧
   imgQuality.addEventListener("input", () => {
-    syncSliderFill();
-    if (sourceImage) scheduleCompress();
+    syncQualityControl();
+    if (activeAsset && imgFormat.value !== "image/png") {
+      invalidateAndScheduleCompress(70);
+    }
   });
-  imgFormat.addEventListener("change", runCompress);
-  imgMaxWidth.addEventListener("change", runCompress);
+
+  imgFormat.addEventListener("change", () => {
+    syncQualityControl();
+    if (activeAsset) invalidateAndScheduleCompress(0);
+  });
+
+  imgMaxWidth.addEventListener("change", () => {
+    if (activeAsset) invalidateAndScheduleCompress(0);
+  });
 
   downloadImgBtn.addEventListener("click", () => {
-    if (!compressedBlob || !sourceFile || !previewUrl) return;
+    if (!readyResult) return;
     const extMap = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png" };
-    const ext = extMap[imgFormat.value] || "img";
-    const baseName = sourceFile.name.replace(/\.[^.]+$/, "");
+    const ext = extMap[readyResult.format] || "img";
+    const baseName = readyResult.name.replace(/\.[^.]+$/, "");
     const link = document.createElement("a");
-    link.href = previewUrl;
+    link.href = readyResult.url;
     link.download = `${baseName}_elaistar.${ext}`;
     link.click();
 
@@ -407,24 +600,32 @@
   });
 
   resetImgBtn.addEventListener("click", () => {
-    compressJobId++;
+    assetVersion++;
+    encodeVersion++;
     clearTimeout(compressDebounceTimer);
-    sourceFile = null;
-    sourceImage = null;
-    compressedBlob = null;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = null;
+    clearTimeout(downloadConfirmTimer);
+    if (activeReader) {
+      try {
+        activeReader.abort();
+      } catch (_) {}
+      activeReader = null;
+    }
+    activeAsset = null;
+    revokeReadyResult();
     imgInput.value = "";
     imgPreview.removeAttribute("src");
+    dropzone.setAttribute("data-busy", "false");
     dropzone.setAttribute("data-state", "idle");
     compressStats.textContent = "选择图片后，这里会实时显示压缩前后的体积变化。";
     downloadImgBtn.disabled = true;
+    downloadImgBtn.classList.remove("is-confirmed");
+    downloadImgLabel.textContent = "下载处理结果";
     resetImgBtn.disabled = true;
     showToast("已清空当前图片");
   });
 
   // ============================
-  // 5. 专注番茄钟（Apple 分段滑动 + GPU scaleX 进度）
+  // 5. 专注番茄钟（时间戳截止计费 + 可复用 AudioContext）
   // ============================
   const pomoTimeEl = document.getElementById("pomo-time");
   const pomoProgressEl = document.getElementById("pomo-progress");
@@ -436,9 +637,12 @@
   const pomoSegmented = document.getElementById("pomo-segmented");
   const segButtons = Array.from(document.querySelectorAll(".seg-btn"));
 
-  let totalSeconds = 25 * 60;
-  let remainingSeconds = totalSeconds;
+  let totalMs = 25 * 60 * 1000;
+  let remainingMs = totalMs;
+  let endTimeMs = null;
   let pomoTimer = null;
+  let pomoCompleted = false;
+  let sharedAudioCtx = null;
 
   function setPomoState(state, label) {
     pomoStatusPill.setAttribute("data-state", state);
@@ -449,24 +653,43 @@
     playMicroMotion(
       pomoTimeEl,
       [
-        { opacity: 0.45, transform: "translate3d(0, 5px, 0)" },
+        { opacity: 0.72, transform: "translate3d(0, 4px, 0)" },
         { opacity: 1, transform: "translate3d(0, 0, 0)" }
       ],
-      { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      { duration: MOTION.fast, easing: MOTION.easeOut }
     );
   }
 
   function renderPomo() {
-    const m = String(Math.floor(remainingSeconds / 60)).padStart(2, "0");
-    const s = String(remainingSeconds % 60).padStart(2, "0");
+    const clampedMs = Math.max(0, remainingMs);
+    const displaySec = Math.ceil(clampedMs / 1000);
+    const m = String(Math.floor(displaySec / 60)).padStart(2, "0");
+    const s = String(displaySec % 60).padStart(2, "0");
     pomoTimeEl.textContent = `${m}:${s}`;
-    const ratio = totalSeconds > 0 ? Math.max(0, Math.min(1, remainingSeconds / totalSeconds)) : 0;
+    const ratio = totalMs > 0 ? Math.max(0, Math.min(1, clampedMs / totalMs)) : 0;
     pomoProgressEl.style.setProperty("--progress", ratio.toFixed(4));
   }
 
-  function playGentleChime() {
+  function ensureAudioContext() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+        sharedAudioCtx = new AudioCtx();
+      }
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      return sharedAudioCtx;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function playGentleChime() {
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+    try {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "sine";
@@ -477,43 +700,69 @@
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.42);
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start();
       osc.stop(ctx.currentTime + 0.45);
     } catch (_) {}
   }
 
-  function stopPomo() {
+  function stopPomoLoop() {
     clearInterval(pomoTimer);
     pomoTimer = null;
+    endTimeMs = null;
     pomoToggleBtn.setAttribute("data-running", "false");
     pomoToggleLabel.textContent = "开始计时";
   }
 
+  function tickPomo() {
+    if (endTimeMs === null) return;
+    remainingMs = Math.max(0, endTimeMs - performance.now());
+    renderPomo();
+    if (remainingMs <= 0 && !pomoCompleted) {
+      pomoCompleted = true;
+      stopPomoLoop();
+      setPomoState("done", "本轮完成");
+      playGentleChime();
+      showToast("计时结束，起来活动一下肩颈", { duration: 3200 });
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && endTimeMs !== null) {
+      tickPomo();
+    }
+  });
+
   pomoToggleBtn.addEventListener("click", () => {
-    if (pomoTimer) {
-      stopPomo();
+    if (endTimeMs !== null) {
+      remainingMs = Math.max(0, endTimeMs - performance.now());
+      stopPomoLoop();
+      renderPomo();
       setPomoState("paused", "已暂停");
       return;
     }
-    if (remainingSeconds <= 0) remainingSeconds = totalSeconds;
+
+    ensureAudioContext();
+    if (remainingMs <= 0) {
+      remainingMs = totalMs;
+      animateDigitSwap();
+    }
+    pomoCompleted = false;
+    endTimeMs = performance.now() + remainingMs;
+    renderPomo();
     setPomoState("running", "专注中");
     pomoToggleBtn.setAttribute("data-running", "true");
     pomoToggleLabel.textContent = "暂停";
-    pomoTimer = setInterval(() => {
-      remainingSeconds -= 1;
-      renderPomo();
-      if (remainingSeconds <= 0) {
-        stopPomo();
-        setPomoState("done", "本轮完成");
-        playGentleChime();
-        showToast("计时结束，起来活动一下肩颈", { duration: 3200 });
-      }
-    }, 1000);
+    pomoTimer = setInterval(tickPomo, 200);
   });
 
   pomoResetBtn.addEventListener("click", () => {
-    stopPomo();
-    remainingSeconds = totalSeconds;
+    stopPomoLoop();
+    pomoCompleted = false;
+    remainingMs = totalMs;
     setPomoState("idle", "待机中");
     renderPomo();
     animateDigitSwap();
@@ -529,9 +778,10 @@
         b.classList.toggle("is-active", active);
         b.setAttribute("aria-pressed", String(active));
       });
-      stopPomo();
-      totalSeconds = mins * 60;
-      remainingSeconds = totalSeconds;
+      stopPomoLoop();
+      pomoCompleted = false;
+      totalMs = mins * 60 * 1000;
+      remainingMs = totalMs;
       setPomoState("idle", "待机中");
       renderPomo();
       animateDigitSwap();
@@ -541,7 +791,7 @@
   renderPomo();
 
   // ============================
-  // 6. 自动保存草稿板（保存态呼吸 + 复制对勾 + 误清撤销）
+  // 6. 自动保存草稿板（旧键迁移 + 诚实存储态 + 版本化撤销 + 诚实复制）
   // ============================
   const scratchpad = document.getElementById("scratchpad");
   const noteCount = document.getElementById("note-count");
@@ -551,31 +801,57 @@
   const copyNoteLabel = document.getElementById("copy-note-label");
   const clearNoteBtn = document.getElementById("clear-note-btn");
 
+  let draftVersion = 0;
   let saveIndicatorTimer = null;
   let copyConfirmTimer = null;
+
+  function setSaveUI(state, label) {
+    noteSaveState.setAttribute("data-state", state);
+    noteSaveLabel.textContent = label;
+  }
 
   function updateNoteCount() {
     const len = scratchpad.value.replace(/\s/g, "").length;
     noteCount.textContent = `${len} 字`;
   }
 
-  try {
-    scratchpad.value = localStorage.getItem("elaistar-scratchpad") || "";
-  } catch (_) {}
-  updateNoteCount();
+  // 启动迁移：读取 elaistar-scratchpad，若无则无损迁移旧版 mylab-scratchpad
+  (function initScratchpad() {
+    const current = readStorage("elaistar-scratchpad");
+    if (current.ok && current.value !== null) {
+      scratchpad.value = current.value;
+    } else if (current.ok) {
+      const legacy = readStorage("mylab-scratchpad");
+      if (legacy.ok && legacy.value) {
+        scratchpad.value = legacy.value;
+        if (writeStorage("elaistar-scratchpad", legacy.value)) {
+          removeStorage("mylab-scratchpad");
+        }
+      }
+    } else {
+      setSaveUI("error", "本地存储不可用");
+    }
+    updateNoteCount();
+  })();
 
   scratchpad.addEventListener("input", () => {
+    draftVersion++;
+    // 一旦输入新内容，立即撤掉旧清空产生的撤销提示，防止覆盖新草稿
+    hideToast("draft-undo");
     updateNoteCount();
-    noteSaveState.setAttribute("data-state", "saving");
-    noteSaveLabel.textContent = "保存中";
-    try {
-      localStorage.setItem("elaistar-scratchpad", scratchpad.value);
-    } catch (_) {}
+    setSaveUI("saving", "保存中");
 
+    const ok = writeStorage("elaistar-scratchpad", scratchpad.value);
     clearTimeout(saveIndicatorTimer);
+
+    if (!ok) {
+      setSaveUI("error", "未能写入本地");
+      showToast("本地存储空间不足或被禁用，请先复制备份内容", { duration: 3600 });
+      return;
+    }
+
     saveIndicatorTimer = setTimeout(() => {
-      noteSaveState.setAttribute("data-state", "saved");
-      noteSaveLabel.textContent = "已存本地";
+      setSaveUI("saved", "已存本地");
     }, 320);
   });
 
@@ -586,11 +862,28 @@
       return;
     }
 
-    try {
-      await navigator.clipboard.writeText(scratchpad.value);
-    } catch (_) {
-      scratchpad.select();
-      document.execCommand("copy");
+    let copied = false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(scratchpad.value);
+        copied = true;
+      } catch (_) {}
+    }
+
+    if (!copied) {
+      try {
+        scratchpad.focus();
+        scratchpad.select();
+        copied = Boolean(document.execCommand("copy"));
+      } catch (_) {
+        copied = false;
+      }
+    }
+
+    if (!copied) {
+      triggerShake(copyNoteBtn);
+      showToast("浏览器限制自动复制，已为你选中内容，请按 Ctrl+C 复制", { duration: 3400 });
+      return;
     }
 
     copyNoteBtn.classList.add("is-confirmed");
@@ -610,45 +903,103 @@
     }
 
     const backup = scratchpad.value;
+    const removed = removeStorage("elaistar-scratchpad");
+    if (!removed) {
+      setSaveUI("error", "清空未落盘");
+      triggerShake(clearNoteBtn);
+      showToast("无法写入本地存储，清空失败，刷新后旧内容仍会保留", { duration: 3400 });
+      return;
+    }
+
+    const clearVersion = ++draftVersion;
     scratchpad.value = "";
-    try {
-      localStorage.removeItem("elaistar-scratchpad");
-    } catch (_) {}
     updateNoteCount();
+    setSaveUI("saved", "已存本地");
 
     showToast("草稿已清空", {
+      tag: "draft-undo",
       actionLabel: "撤销",
       duration: 4200,
       onAction: () => {
+        if (draftVersion !== clearVersion) return;
+        draftVersion++;
         scratchpad.value = backup;
-        try {
-          localStorage.setItem("elaistar-scratchpad", backup);
-        } catch (_) {}
         updateNoteCount();
-        showToast("已恢复刚才的草稿");
+        if (writeStorage("elaistar-scratchpad", backup)) {
+          setSaveUI("saved", "已存本地");
+          showToast("已恢复刚才的草稿");
+        } else {
+          setSaveUI("error", "未能写入本地");
+          showToast("内容已恢复到输入框，但未能写入本地存储，请及时复制", { duration: 3600 });
+        }
       }
     });
   });
 
   // ============================
-  // 7. 下一阶段屏幕共享拆解手风琴（Grid 0fr <-> 1fr）
+  // 7. 下一阶段屏幕共享拆解（一次提交高度 + GPU 渐现，零逐帧重排）
   // ============================
   const webrtcCard = document.getElementById("webrtc-card");
   const blueprintToggle = document.getElementById("blueprint-toggle");
   const blueprintToggleLabel = document.getElementById("blueprint-toggle-label");
   const blueprintPanel = document.getElementById("blueprint-panel");
+  const blueprintGrid = document.getElementById("blueprint-grid");
+  let blueprintCloseAnim = null;
 
   blueprintToggle.addEventListener("click", () => {
     const expanded = webrtcCard.getAttribute("data-expanded") === "true";
     const next = !expanded;
+
+    if (blueprintCloseAnim) {
+      blueprintCloseAnim.cancel();
+      blueprintCloseAnim = null;
+    }
+
     webrtcCard.setAttribute("data-expanded", String(next));
     blueprintToggle.setAttribute("aria-expanded", String(next));
-    blueprintPanel.setAttribute("aria-hidden", String(!next));
     blueprintToggleLabel.textContent = next ? "收起拆解" : "查看拆解";
+
+    if (next) {
+      blueprintPanel.hidden = false;
+      playMicroMotion(
+        blueprintGrid,
+        [
+          { opacity: 0, transform: "translate3d(0, -6px, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" }
+        ],
+        { duration: MOTION.base, easing: MOTION.easeOut }
+      );
+      requestAnimationFrame(() => updateActiveSectionFromScroll(true));
+    } else if (prefersReducedMotion() || typeof blueprintGrid.animate !== "function") {
+      blueprintPanel.hidden = true;
+      requestAnimationFrame(() => updateActiveSectionFromScroll(true));
+    } else {
+      blueprintCloseAnim = playMicroMotion(
+        blueprintGrid,
+        [
+          { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          { opacity: 0, transform: "translate3d(0, -4px, 0)" }
+        ],
+        { duration: 140, easing: MOTION.easeExit }
+      );
+      if (blueprintCloseAnim) {
+        const finalizeBlueprintClose = () => {
+          blueprintCloseAnim = null;
+          if (webrtcCard.getAttribute("data-expanded") === "false") {
+            blueprintPanel.hidden = true;
+            requestAnimationFrame(() => updateActiveSectionFromScroll(true));
+          }
+        };
+        blueprintCloseAnim.addEventListener("finish", finalizeBlueprintClose, { once: true });
+        blueprintCloseAnim.addEventListener("cancel", finalizeBlueprintClose, { once: true });
+      } else {
+        blueprintPanel.hidden = true;
+      }
+    }
   });
 
   // ============================
-  // 8. 随笔档案 + 可打断阅读弹窗（滚动条补偿防页面抖动）
+  // 8. 随笔档案 + 焦点约束阅读弹窗（inert 背景 + 顺序归还焦点 + transitionend 解锁）
   // ============================
   const ARTICLES = [
     {
@@ -659,7 +1010,7 @@
       paragraphs: [
         "这是 Elaistar 个人空间的第一版。比起一上来就买云服务器和折腾复杂框架，先把真正用得上的东西跑起来更重要。",
         "目前页面内置了本地图片压缩、专注番茄钟和自动存本地的草稿板，全部在浏览器里就地完成，不依赖外部账号，也没有多余广告。",
-        "交互上统一了一套克制的物理节奏：状态切换交代清楚来源与去向，所有高频控件都支持随时打断，并在系统开启「减少动态效果」时自动收敛。"
+        "交互上统一了一套克制的物理节奏：状态切换交代清楚来源与去向，并在系统开启「减少动态效果」时自动收敛。"
       ]
     },
     {
@@ -674,6 +1025,12 @@
     }
   ];
 
+  const pageRegions = [
+    document.getElementById("site-header"),
+    document.getElementById("site-main"),
+    document.getElementById("site-footer")
+  ].filter(Boolean);
+
   const articleListEl = document.getElementById("article-list");
   const modalEl = document.getElementById("article-modal");
   const modalPanel = document.getElementById("modal-panel");
@@ -686,6 +1043,20 @@
   let lastTriggerEl = null;
   let scrollUnlockTimer = null;
 
+  function setBackgroundInert(isInert) {
+    pageRegions.forEach((region) => {
+      region.inert = isInert;
+    });
+  }
+
+  function finishScrollUnlock() {
+    clearTimeout(scrollUnlockTimer);
+    if (modalEl.getAttribute("data-state") === "closed") {
+      document.body.style.overflow = "";
+      document.body.style.paddingRight = "";
+    }
+  }
+
   function lockBodyScroll() {
     clearTimeout(scrollUnlockTimer);
     const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
@@ -697,22 +1068,28 @@
 
   function unlockBodyScroll() {
     clearTimeout(scrollUnlockTimer);
-    const delay = prefersReducedMotion() ? 0 : 190;
-    scrollUnlockTimer = setTimeout(() => {
-      if (modalEl.getAttribute("data-state") === "closed") {
-        document.body.style.overflow = "";
-        document.body.style.paddingRight = "";
-      }
-    }, delay);
+    if (prefersReducedMotion()) {
+      finishScrollUnlock();
+      return;
+    }
+    scrollUnlockTimer = setTimeout(finishScrollUnlock, MOTION.fast + 40);
   }
+
+  modalEl.addEventListener("transitionend", (e) => {
+    if (e.target === modalEl && e.propertyName === "opacity" && modalEl.getAttribute("data-state") === "closed") {
+      finishScrollUnlock();
+    }
+  });
 
   function openArticle(article, triggerEl) {
     lastTriggerEl = triggerEl;
+    hideToast();
     modalMetaEl.textContent = `${article.date} / ${article.tag}`;
     modalTitleEl.textContent = article.title;
     modalBodyEl.innerHTML = article.paragraphs.map((p) => `<p>${p}</p>`).join("");
 
     lockBodyScroll();
+    setBackgroundInert(true);
     modalEl.setAttribute("data-state", "open");
     modalEl.setAttribute("aria-hidden", "false");
     modalPanel.focus({ preventScroll: true });
@@ -720,11 +1097,46 @@
 
   function closeModal() {
     if (modalEl.getAttribute("data-state") !== "open") return;
+    setBackgroundInert(false);
+    // 先把焦点移出弹窗，再标记 aria-hidden，满足无障碍规范
+    if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
+      lastTriggerEl.focus({ preventScroll: true });
+    } else {
+      modalPanel.blur();
+    }
     modalEl.setAttribute("data-state", "closed");
     modalEl.setAttribute("aria-hidden", "true");
     unlockBodyScroll();
-    if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
-      lastTriggerEl.focus({ preventScroll: true });
+  }
+
+  function trapModalFocus(e) {
+    if (modalEl.getAttribute("data-state") !== "open") return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeModal();
+      return;
+    }
+    if (e.key !== "Tab") return;
+
+    const focusables = Array.from(
+      modalPanel.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+    );
+    if (focusables.length === 0) {
+      e.preventDefault();
+      modalPanel.focus();
+      return;
+    }
+
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first || document.activeElement === modalPanel) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
     }
   }
 
@@ -750,15 +1162,14 @@
 
   modalBackdrop.addEventListener("click", closeModal);
   modalCloseBtn.addEventListener("click", closeModal);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeModal();
-  });
+  document.addEventListener("keydown", trapModalFocus);
 
   // ============================
   // 9. 页脚回到顶部
   // ============================
   const backToTopBtn = document.getElementById("back-to-top");
   backToTopBtn.addEventListener("click", () => {
+    releaseScrollLockAndCalibrate();
     window.scrollTo({
       top: 0,
       behavior: prefersReducedMotion() ? "auto" : "smooth"
