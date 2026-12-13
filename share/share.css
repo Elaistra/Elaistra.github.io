@@ -54,5 +54,8 @@
 .shake { animation: shake var(--dur-base) var(--ease-out); }
 @keyframes shake { 25%,75% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
 @media (max-width: 760px) { .studio { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 640px), (pointer: coarse) {
+  .settings :is(input,select,textarea) { font-size: 16px; }
+}
 @media (prefers-reduced-motion: reduce) { .role-switch::before { transition: none; } .shake { animation: none; } }
 

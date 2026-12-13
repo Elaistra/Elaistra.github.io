@@ -43,10 +43,12 @@ function invalid(field, text) {
 }
 function render() {
   const manual = $("mode").value === "manual";
+  $("host-role").disabled = $("viewer-role").disabled = $("mode").disabled = !!session;
   $("host-role").setAttribute("aria-pressed", host);
   $("viewer-role").setAttribute("aria-pressed", !host);
   $("host-role").parentElement.classList.toggle("viewer", !host);
   $("viewer-tools").hidden = host;
+  $("intro").textContent = host ? "选择一个窗口或标签页，与好友一起看。" : "使用好友分享的链接或口令，加入实时画面。";
   $("panel-title").textContent = host ? "共享设置" : "观看设置";
   $("placeholder").textContent = host ? "等待选择屏幕" : "等待对方画面";
   $("host-form").hidden = !host || !!session;
@@ -102,9 +104,9 @@ function stopSession(message = "") {
   say(message || (host && !canHost ? hostHint : ""));
   render();
 }
-function deadline(s) {
+function deadline(s, message = timeoutHint) {
   clearTimeout(s.timeout);
-  s.timeout = setTimeout(() => { if (session === s) stopSession(timeoutHint); }, 12000);
+  s.timeout = setTimeout(() => { if (session === s) stopSession(message); }, 12000);
 }
 function switchRole(next) {
   if (host === next) return;
@@ -174,9 +176,11 @@ async function showRemote(s, stream, pc) {
   clearTimeout(s.timeout);
   s.watching = true;
   video.srcObject = stream;
-  video.muted = false;
+  const hasAudio = stream.getAudioTracks().length > 0;
+  video.muted = !hasAudio;
   $("empty").hidden = true;
-  $("sound").disabled = $("fullscreen").disabled = false;
+  $("sound").disabled = !hasAudio;
+  $("fullscreen").disabled = false;
   status("已连接", "live");
   say("");
   pollStats(s, pc);
@@ -185,11 +189,15 @@ async function showRemote(s, stream, pc) {
   } catch (e) {
     if (s !== session || e.name === "AbortError") return;
     video.muted = true;
-    $("sound").classList.add("prompt");
-    toast("浏览器已静音播放，点击「开启声音」即可收听。");
-    try { await video.play(); } catch { if (session === s) say("点击「开启声音」开始播放。"); }
+    if (hasAudio) {
+      $("sound").classList.add("prompt");
+      toast("浏览器已静音播放，点击「开启声音」即可收听。");
+    }
+    try { await video.play(); } catch {
+      if (session === s) say(hasAudio ? "点击「开启声音」开始播放。" : "浏览器拦截了自动播放，请点击画面继续播放。");
+    }
   }
-  if (session === s) $("sound").textContent = video.muted ? "开启声音" : "静音";
+  if (session === s) $("sound").textContent = hasAudio ? (video.muted ? "开启声音" : "静音") : "对方未共享声音";
 }
 $("sound").onclick = async () => {
   video.muted = !video.muted;
@@ -256,7 +264,9 @@ function acceptViewer(s, conn) {
   if (s !== session) return conn.close();
   s.connections.add(conn);
   let call, authorized = false, closing = false;
+  let handshakeTimer;
   function release() {
+    clearTimeout(handshakeTimer);
     if (!s.connections.delete(conn)) return;
     if (s.viewers.get(conn.peer) === conn) s.viewers.delete(conn.peer);
     if (call) { s.calls.delete(call); call.close(); }
@@ -268,6 +278,7 @@ function acceptViewer(s, conn) {
     conn.send({ type });
     // Let PeerJS flush the final data message before closing its channel.
     conn.close({ flush: true });
+    handshakeTimer = setTimeout(release, 1000);
   }
   conn.on("close", release);
   conn.on("error", release);
@@ -278,6 +289,14 @@ function acceptViewer(s, conn) {
       call = s.peer.call(conn.peer, s.local);
       if (!call) return release();
       s.calls.add(call);
+      const pc = call.peerConnection;
+      if (pc) {
+        pc.addEventListener("connectionstatechange", () => {
+          if (pc.connectionState === "connected") clearTimeout(handshakeTimer);
+          if (pc.connectionState === "failed") release();
+        });
+        if (pc.connectionState === "connected") clearTimeout(handshakeTimer);
+      }
       call.on("close", release);
       call.on("error", release);
       return;
@@ -292,6 +311,7 @@ function acceptViewer(s, conn) {
       return conn.send({ type: "auth-fail", remaining: 4 - attempts });
     }
     authorized = true;
+    handshakeTimer = setTimeout(release, 12000);
     s.viewers.set(conn.peer, conn);
     $("count").textContent = "当前观看 " + s.viewers.size + " / 2";
     conn.send({ type: "auth-ok" });
@@ -413,10 +433,14 @@ function manualConnection(s) {
     if (s !== session) return;
     switch (pc.connectionState) {
       case "connected":
+        clearTimeout(s.timeout);
         status(host ? "正在共享" : "已连接", "live");
         say("");
         break;
-      case "disconnected": status("连接中断", "busy"); break;
+      case "disconnected":
+        status("连接中断", "busy");
+        deadline(s, "直连已中断，请重新交换口令。");
+        break;
       case "failed": stopSession("无法直连，请双方尝试更换网络后重新交换口令。"); break;
     }
   };
@@ -487,7 +511,10 @@ $("apply").onclick = async () => {
       await s.pc.setRemoteDescription(description);
       if (session !== s) return;
       s.applied = true;
-      status("正在直连", "busy");
+      if (s.pc.connectionState !== "connected") {
+        status("正在直连", "busy");
+        deadline(s, "直连超时，请双方尝试更换网络后重新交换口令。");
+      }
       say("");
     } else {
       const pc = manualConnection(s);

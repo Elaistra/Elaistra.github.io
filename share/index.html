@@ -72,7 +72,7 @@
 
   <main class="container main-content">
     <header class="share-heading">
-      <div><h1 class="hero-title">屏幕共享</h1><p class="hero-desc">选择一个窗口或标签页，与好友一起看。</p></div>
+      <div><h1 class="hero-title">屏幕共享</h1><p class="hero-desc" id="intro">选择一个窗口或标签页，与好友一起看。</p></div>
       <div class="role-switch" aria-label="共享角色" role="group">
         <button type="button" id="host-role" aria-pressed="true">发起共享</button>
         <button type="button" id="viewer-role" aria-pressed="false">加入观看</button>
@@ -84,7 +84,7 @@
           <video id="video" playsinline autoplay muted></video>
           <div class="empty" id="empty"><span class="screen-icon" aria-hidden="true"></span><span id="placeholder">等待选择屏幕</span></div>
         </div>
-        <div class="bar"><span class="signal" id="connection">未连接</span><span id="count" hidden>当前观看 0 / 2</span></div>
+        <div class="bar"><span class="signal" id="connection" role="status">未连接</span><span id="count" hidden>当前观看 0 / 2</span></div>
         <div id="viewer-tools" hidden>
           <dl class="metrics"><div><dt>分辨率</dt><dd id="resolution">—</dd></div><div><dt>帧率</dt><dd id="fps-stat">—</dd></div><div><dt>往返延迟</dt><dd id="rtt">—</dd></div></dl>
           <div class="actions"><button class="btn btn-ghost" id="sound" disabled>开启声音</button><button class="btn btn-ghost" id="fullscreen" disabled>全屏观看</button><button class="btn btn-ghost" id="disconnect" disabled>断开连接</button></div>
@@ -97,7 +97,7 @@
           <div class="pair"><label>分辨率上限<select id="size"><option value="0">原始分辨率</option><option value="1920">1080p</option><option value="1280">720p</option></select></label>
           <label>帧率<select id="fps"><option>30 fps</option><option>60 fps</option><option>15 fps</option></select></label></div>
           <label>画面声音<select id="audio"><option value="off">关闭声音</option><option value="on">尝试共享系统或标签页声音</option></select></label>
-          <div id="host-auth"><label for="host-code">邀请码（6–32 个字符）</label><div class="input-row"><input id="host-code" type="password" minlength="6" maxlength="32" required><button class="btn btn-ghost" type="button" data-reveal="host-code">显示</button><button class="btn btn-ghost" type="button" id="random">随机生成</button></div></div>
+          <div id="host-auth"><label for="host-code">邀请码（6–32 个字符）</label><div class="input-row"><input id="host-code" type="password" autocomplete="off" minlength="6" maxlength="32" required><button class="btn btn-ghost" type="button" data-reveal="host-code">显示</button><button class="btn btn-ghost" type="button" id="random">随机生成</button></div></div>
           <button class="btn btn-primary" id="start">选择屏幕并共享</button>
         </form>
         <button class="btn btn-ghost" id="stop" hidden>停止共享</button>
@@ -105,12 +105,12 @@
           <div class="actions"><button class="btn btn-primary" data-copy="invite">复制链接与邀请码</button><button class="btn btn-ghost" data-copy="watch-link">仅复制链接</button></div></div>
         <form id="join-form" hidden>
           <label>房间号（或完整链接）<input id="room" required spellcheck="false" placeholder="el-xxxxxxxx"></label>
-          <label for="viewer-code">邀请码</label><div class="input-row"><input id="viewer-code" type="password" required maxlength="32"><button class="btn btn-ghost" type="button" data-reveal="viewer-code">显示</button></div>
+          <label for="viewer-code">邀请码</label><div class="input-row"><input id="viewer-code" type="password" autocomplete="off" required maxlength="32"><button class="btn btn-ghost" type="button" data-reveal="viewer-code">显示</button></div>
           <button class="btn btn-primary" id="join">加入观看</button>
         </form>
+        <div id="manual-output" hidden><label><span id="output-label">发起口令</span><textarea id="outgoing" readonly></textarea></label><button class="btn btn-ghost" data-copy="outgoing">复制口令</button></div>
         <div id="manual-input" hidden><label><span id="paste-label">对方的发起口令</span><textarea id="incoming" spellcheck="false"></textarea></label>
           <button class="btn btn-primary" id="apply">生成回应口令</button></div>
-        <div id="manual-output" hidden><label><span id="output-label">发起口令</span><textarea id="outgoing" readonly></textarea></label><button class="btn btn-ghost" data-copy="outgoing">复制口令</button></div>
         <p class="message" id="message" role="status"></p>
       </section>
     </div>
