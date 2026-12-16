@@ -29,3 +29,15 @@
    };
    ```
 4. 在页脚按工信部要求补上备案号并重新执行 `.\deploy\sync.ps1`。
+
+## 3. 自建加密 RustDesk 远程操控专线
+
+服务器 `/opt/rustdesk` 运行官方 `rustdesk-server`（`rustdesk-hbbs.service` + `rustdesk-hbbr.service`），均以专用低权限用户 `rustdesk` 启动并启用 `-k _` 强制密钥校验：
+
+- 阿里云轻量防火墙放行：`TCP 21115/21117` 与 `UDP 21116`
+- 查看客户端配对公钥（仅分享给熟人，切勿公开私钥 `id_ed25519`）：
+  ```bash
+  ssh ashink "cat /opt/rustdesk/id_ed25519.pub"
+  ```
+- 客户端「设置 → 网络 → ID/中继服务器」中填写服务器 IP（备案后可改为 `ashink.cn`）与上述公钥即可直连/200M 中继。
+

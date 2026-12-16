@@ -1,0 +1,22 @@
+[Unit]
+Description=RustDesk ID/Rendezvous Server (hbbs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rustdesk
+Group=rustdesk
+WorkingDirectory=/opt/rustdesk
+ExecStart=/opt/rustdesk/hbbs -k _
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+MemoryMax=128M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/rustdesk
+
+[Install]
+WantedBy=multi-user.target
