@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Elaistar 的个人数字空间与本地自用工具箱。" />
+  <meta name="description" content="Elaistar 的千禧年个人数字空间：本地图片压缩、随手草稿与点对点屏幕共享。" />
   <title>Elaistar 个人空间</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <!-- 首帧渲染前同步读取主题，并兼容迁移旧版键名 mylab-theme -->
@@ -40,6 +40,7 @@
           </svg>
         </span>
         <span class="brand-name">Elaistar</span>
+        <span class="brand-sub mono">ASHINK.CN</span>
       </a>
 
       <nav class="site-nav" aria-label="站点导航">
@@ -70,129 +71,203 @@
   </header>
 
   <main class="container main-content">
-    <!-- 首屏简介区 -->
-    <header class="hero reveal-item">
-      <h1 class="hero-title">本地工具箱</h1>
-      <p class="hero-desc">在浏览器里压缩图片、转换格式，随手记下草稿。图片和文字都留在当前设备。</p>
-    </header>
+    <!-- 千禧梦核主视觉视窗（昼/夜双态角色插画同位淡入） -->
+    <section class="hero-window reveal-item" id="hero-window" aria-label="Elaistar 主视觉">
+      <div class="win-bar">
+        <span class="win-bar-left">
+          <span class="win-dot is-live" aria-hidden="true"></span>
+          <span>SYS.00 // ELAISTAR.SPACE</span>
+        </span>
+        <span class="win-controls" aria-hidden="true"><span></span><span></span><span></span></span>
+      </div>
 
-    <div class="tools-grid reveal-item" style="--stagger: 1">
-      <section class="card">
-        <div class="card-head">
-          <div class="card-head-main">
-            <span class="pill">图像处理</span>
-            <h2 class="card-title">本地图片压缩与转格式</h2>
-          </div>
-          <span class="card-note">支持拖拽与实时预览</span>
+      <div class="hero-stage">
+        <div class="hero-art-layer" aria-hidden="true">
+          <img
+            class="hero-art hero-art-day"
+            src="./assets/hero-day.webp"
+            width="1344"
+            height="756"
+            alt=""
+            fetchpriority="high"
+          />
+          <img
+            class="hero-art hero-art-night"
+            src="./assets/hero-night.webp"
+            width="1344"
+            height="756"
+            alt=""
+          />
+          <div class="hero-scrim"></div>
         </div>
 
-        <div class="compressor-layout">
-          <label class="dropzone" id="dropzone" for="img-input" data-state="idle" data-busy="false">
-            <input id="img-input" class="sr-only" type="file" accept="image/*" />
-            <div class="dropzone-content" id="dropzone-empty">
-              <span class="dropzone-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 16V4m0 0-4 4m4-4 4 4" />
-                  <path d="M4 15.5v2.3A2.2 2.2 0 0 0 6.2 20h11.6a2.2 2.2 0 0 0 2.2-2.2v-2.3" />
-                </svg>
-              </span>
-              <div class="dropzone-title" id="dropzone-title">点击选图，或直接拖到这里</div>
-              <div class="dropzone-hint" id="dropzone-hint">支持 PNG、JPG、WebP，全程离线转换</div>
-            </div>
-            <img id="img-preview" class="img-preview" alt="压缩后图片预览" />
-          </label>
+        <div class="hero-copy">
+          <div class="hero-kicker mono">
+            <span class="signal-dot" aria-hidden="true"></span>
+            <span id="hero-mode-code">BLISS.2001 // DAYLIGHT</span>
+          </div>
+          <h1 class="hero-title">
+            <span class="glitch-word" data-text="Elaistar">Elaistar</span>
+          </h1>
+          <p class="hero-desc">
+            晴空、旧窗与未寄出的信号。图片压缩、随手草稿与屏幕共享，都在这里安静待命。
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="./share/">进入屏幕共享 →</a>
+            <a class="btn btn-ghost" href="#tool-compress">本地工具箱 ↓</a>
+          </div>
+        </div>
 
-          <div class="compressor-controls">
-            <div class="field">
-              <label for="img-format">输出格式</label>
-              <select id="img-format">
-                <option value="image/webp">WebP（体积小，推荐）</option>
-                <option value="image/jpeg">JPEG（通用兼容）</option>
-                <option value="image/png">PNG（无损保留透明）</option>
-              </select>
-            </div>
+        <button
+          id="hero-phase-toggle"
+          class="hero-phase-btn"
+          type="button"
+          title="切换昼夜信号"
+          aria-label="切换白昼与深夜氛围"
+        >
+          <span class="phase-glyph" aria-hidden="true"></span>
+          <span id="hero-phase-label">BLISS / 切入深夜</span>
+        </button>
+      </div>
+    </section>
 
-            <div class="field" id="quality-field">
-              <div class="field-row">
-                <label for="img-quality">画质保留</label>
-                <span class="mono value-readout" id="quality-value">80%</span>
-              </div>
-              <input id="img-quality" class="range-slider" type="range" min="15" max="100" value="80" />
-            </div>
+    <div class="tools-grid reveal-item" style="--stagger: 1">
+      <section class="card" id="tool-compress">
+        <div class="win-bar">
+          <span class="win-bar-left">
+            <span class="win-dot" aria-hidden="true"></span>
+            <span>CH.01 // IMG.PROC [OFFLINE]</span>
+          </span>
+          <span class="win-controls" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
 
-            <div class="field">
-              <label for="img-max-width">最大宽度限制</label>
-              <select id="img-max-width">
-                <option value="0">保持原图尺寸</option>
-                <option value="1920">限制 1920px（高清屏常用）</option>
-                <option value="1280">限制 1280px（文档配图与网页发布）</option>
-                <option value="800">限制 800px（快速预览图）</option>
-              </select>
+        <div class="card-body">
+          <div class="card-head">
+            <div class="card-head-main">
+              <span class="pill">图像处理</span>
+              <h2 class="card-title">本地图片压缩与转格式</h2>
             </div>
+            <span class="card-note">支持拖拽与实时预览</span>
+          </div>
 
-            <div class="stats-box" id="compress-stats" aria-live="polite">
-              选择图片后，这里会实时显示压缩前后的体积变化。
-            </div>
-
-            <div class="btn-row">
-              <button id="download-img-btn" class="btn btn-primary btn-download" type="button" disabled>
-                <span class="btn-icon-swap" aria-hidden="true">
-                  <svg class="icon-default" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M10 3.2v9.4m0 0-3.5-3.5m3.5 3.5 3.5-3.5" />
-                    <path d="M3.5 14.2v1.6a1.4 1.4 0 0 0 1.4 1.4h10.2a1.4 1.4 0 0 0 1.4-1.4v-1.6" />
-                  </svg>
-                  <svg class="icon-done" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4.5 10.4 8.2 14l7.3-7.6" />
+          <div class="compressor-layout">
+            <label class="dropzone" id="dropzone" for="img-input" data-state="idle" data-busy="false">
+              <input id="img-input" class="sr-only" type="file" accept="image/*" />
+              <div class="dropzone-content" id="dropzone-empty">
+                <span class="dropzone-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+                    <path d="M4 15.5v2.3A2.2 2.2 0 0 0 6.2 20h11.6a2.2 2.2 0 0 0 2.2-2.2v-2.3" />
                   </svg>
                 </span>
-                <span id="download-img-label">下载处理结果</span>
-              </button>
-              <button id="reset-img-btn" class="btn btn-ghost" type="button" disabled>
-                清空
-              </button>
+                <div class="dropzone-title" id="dropzone-title">点击选图，或直接拖到这里</div>
+                <div class="dropzone-hint" id="dropzone-hint">支持 PNG、JPG、WebP，全程离线转换</div>
+              </div>
+              <img id="img-preview" class="img-preview" alt="压缩后图片预览" />
+            </label>
+
+            <div class="compressor-controls">
+              <div class="field">
+                <label for="img-format">输出格式</label>
+                <select id="img-format">
+                  <option value="image/webp">WebP（体积小，推荐）</option>
+                  <option value="image/jpeg">JPEG（通用兼容）</option>
+                  <option value="image/png">PNG（无损保留透明）</option>
+                </select>
+              </div>
+
+              <div class="field" id="quality-field">
+                <div class="field-row">
+                  <label for="img-quality">画质保留</label>
+                  <span class="mono value-readout" id="quality-value">80%</span>
+                </div>
+                <input id="img-quality" class="range-slider" type="range" min="15" max="100" value="80" />
+              </div>
+
+              <div class="field">
+                <label for="img-max-width">最大宽度限制</label>
+                <select id="img-max-width">
+                  <option value="0">保持原图尺寸</option>
+                  <option value="1920">限制 1920px（高清屏常用）</option>
+                  <option value="1280">限制 1280px（文档配图与网页发布）</option>
+                  <option value="800">限制 800px（快速预览图）</option>
+                </select>
+              </div>
+
+              <div class="stats-box" id="compress-stats" aria-live="polite">
+                选择图片后，这里会实时显示压缩前后的体积变化。
+              </div>
+
+              <div class="btn-row">
+                <button id="download-img-btn" class="btn btn-primary btn-download" type="button" disabled>
+                  <span class="btn-icon-swap" aria-hidden="true">
+                    <svg class="icon-default" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M10 3.2v9.4m0 0-3.5-3.5m3.5 3.5 3.5-3.5" />
+                      <path d="M3.5 14.2v1.6a1.4 1.4 0 0 0 1.4 1.4h10.2a1.4 1.4 0 0 0 1.4-1.4v-1.6" />
+                    </svg>
+                    <svg class="icon-done" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M4.5 10.4 8.2 14l7.3-7.6" />
+                    </svg>
+                  </span>
+                  <span id="download-img-label">下载处理结果</span>
+                </button>
+                <button id="reset-img-btn" class="btn btn-ghost" type="button" disabled>
+                  清空
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="card">
-        <div class="card-head">
-          <div class="card-head-main">
-            <span class="pill">本地暂存</span>
-            <h2 class="card-title">随手草稿板</h2>
-          </div>
-          <div class="note-meta">
-            <span class="save-state" id="note-save-state" data-state="saved">
-              <svg class="save-check" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3.5 8.4 6.5 11.4 12.5 5" />
-              </svg>
-              <span id="note-save-label">已存本地</span>
-            </span>
-            <span class="card-note mono" id="note-count">0 字</span>
-          </div>
+      <section class="card" id="tool-draft">
+        <div class="win-bar">
+          <span class="win-bar-left">
+            <span class="win-dot is-warm" aria-hidden="true"></span>
+            <span>CH.02 // DRAFT.LOG [LOCAL]</span>
+          </span>
+          <span class="win-controls" aria-hidden="true"><span></span><span></span><span></span></span>
         </div>
 
-        <textarea
-          id="scratchpad"
-          class="scratchpad"
-          aria-label="本地随手草稿板"
-          placeholder="记下作业思路、临时链接或待办清单，关闭页面后内容也会留在本地..."
-        ></textarea>
+        <div class="card-body">
+          <div class="card-head">
+            <div class="card-head-main">
+              <span class="pill">本地暂存</span>
+              <h2 class="card-title">随手草稿板</h2>
+            </div>
+            <div class="note-meta">
+              <span class="save-state" id="note-save-state" data-state="saved">
+                <svg class="save-check" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 8.4 6.5 11.4 12.5 5" />
+                </svg>
+                <span id="note-save-label">已存本地</span>
+              </span>
+              <span class="card-note mono" id="note-count">0 字</span>
+            </div>
+          </div>
 
-        <div class="btn-row">
-          <button id="copy-note-btn" class="btn btn-primary btn-copy" type="button">
-            <span class="btn-icon-swap" aria-hidden="true">
-              <svg class="icon-default" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="7" y="7" width="9" height="9" rx="2" />
-                <path d="M13 7V5.4A1.4 1.4 0 0 0 11.6 4H5.4A1.4 1.4 0 0 0 4 5.4v6.2A1.4 1.4 0 0 0 5.4 13H7" />
-              </svg>
-              <svg class="icon-done" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4.5 10.4 8.2 14l7.3-7.6" />
-              </svg>
-            </span>
-            <span id="copy-note-label">复制内容</span>
-          </button>
-          <button id="clear-note-btn" class="btn btn-ghost" type="button">清空草稿</button>
+          <textarea
+            id="scratchpad"
+            class="scratchpad"
+            aria-label="本地随手草稿板"
+            placeholder="记下作业思路、临时链接或深夜灵感，关闭页面后内容也会安静留在本地..."
+          ></textarea>
+
+          <div class="btn-row">
+            <button id="copy-note-btn" class="btn btn-primary btn-copy" type="button">
+              <span class="btn-icon-swap" aria-hidden="true">
+                <svg class="icon-default" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="7" y="7" width="9" height="9" rx="2" />
+                  <path d="M13 7V5.4A1.4 1.4 0 0 0 11.6 4H5.4A1.4 1.4 0 0 0 4 5.4v6.2A1.4 1.4 0 0 0 5.4 13H7" />
+                </svg>
+                <svg class="icon-done" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4.5 10.4 8.2 14l7.3-7.6" />
+                </svg>
+              </span>
+              <span id="copy-note-label">复制内容</span>
+            </button>
+            <button id="clear-note-btn" class="btn btn-ghost" type="button">清空草稿</button>
+          </div>
         </div>
       </section>
     </div>
@@ -200,7 +275,7 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>Elaistar 个人空间</span>
+      <span class="mono">ELAISTAR // ASHINK.CN</span>
       <button id="back-to-top" class="footer-top-btn" type="button">
         <span>回到顶部</span>
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

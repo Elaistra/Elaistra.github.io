@@ -41,6 +41,7 @@
           </svg>
         </span>
         <span class="brand-name">Elaistar</span>
+        <span class="brand-sub mono">ASHINK.CN</span>
       </a>
 
       <nav class="site-nav" aria-label="站点导航">
@@ -72,7 +73,11 @@
 
   <main class="container main-content">
     <header class="share-heading">
-      <div><h1 class="hero-title" id="page-title">屏幕共享</h1><p class="hero-desc" id="intro">选择一个窗口或标签页，与好友一起看。</p></div>
+      <div>
+        <div class="share-kicker mono"><span class="signal-dot" aria-hidden="true"></span><span>CH.03 // P2P SCREEN RELAY</span></div>
+        <h1 class="hero-title" id="page-title">屏幕共享</h1>
+        <p class="hero-desc" id="intro">选择一个窗口或标签页，与好友一起看。</p>
+      </div>
       <div class="role-switch" aria-label="共享角色" role="group">
         <button type="button" id="host-role" aria-pressed="true">发起共享</button>
         <button type="button" id="viewer-role" aria-pressed="false">加入观看</button>
@@ -80,41 +85,70 @@
     </header>
     <div class="studio">
       <section class="monitor" aria-label="共享画面">
-        <div class="stage" id="stage">
-          <video id="video" playsinline autoplay muted></video>
-          <div class="empty" id="empty"><span class="screen-icon" aria-hidden="true"></span><span id="placeholder">等待选择屏幕</span></div>
+        <div class="win-bar">
+          <span class="win-bar-left">
+            <span class="win-dot is-live" aria-hidden="true"></span>
+            <span>MONITOR.FEED [WEBRTC]</span>
+          </span>
+          <span class="win-controls" aria-hidden="true"><span></span><span></span><span></span></span>
         </div>
-        <div class="bar"><span class="signal" id="connection" role="status">未连接</span><span id="count" hidden>当前观看 0 / 2</span></div>
-        <div id="viewer-tools" hidden>
-          <dl class="metrics"><div><dt>分辨率</dt><dd id="resolution">—</dd></div><div><dt>帧率</dt><dd id="fps-stat">—</dd></div><div><dt>码率</dt><dd id="bitrate-stat">—</dd></div><div><dt>往返延迟</dt><dd id="rtt">—</dd></div></dl>
-          <div class="actions"><button class="btn btn-ghost" id="sound" disabled>开启声音</button><button class="btn btn-ghost" id="fullscreen" disabled>全屏观看</button><button class="btn btn-ghost" id="disconnect" disabled>断开连接</button></div>
+        <div class="monitor-inner">
+          <div class="stage" id="stage">
+            <video id="video" playsinline autoplay muted></video>
+            <div class="empty" id="empty">
+              <div class="empty-art" aria-hidden="true">
+                <img class="empty-img empty-img-day" src="../assets/hero-day.webp" width="1344" height="756" alt="" />
+                <img class="empty-img empty-img-night" src="../assets/hero-night.webp" width="1344" height="756" alt="" />
+                <div class="empty-vignette"></div>
+              </div>
+              <div class="empty-inner">
+                <span class="empty-tag mono">SIGNAL // STANDBY</span>
+                <span class="screen-icon" aria-hidden="true"></span>
+                <span id="placeholder">等待选择屏幕</span>
+              </div>
+            </div>
+          </div>
+          <div class="bar"><span class="signal" id="connection" role="status">未连接</span><span id="count" hidden>当前观看 0 / 2</span></div>
+          <div id="viewer-tools" hidden>
+            <dl class="metrics"><div><dt>分辨率</dt><dd id="resolution">—</dd></div><div><dt>帧率</dt><dd id="fps-stat">—</dd></div><div><dt>码率</dt><dd id="bitrate-stat">—</dd></div><div><dt>往返延迟</dt><dd id="rtt">—</dd></div></dl>
+            <div class="actions"><button class="btn btn-ghost" id="sound" disabled>开启声音</button><button class="btn btn-ghost" id="fullscreen" disabled>全屏观看</button><button class="btn btn-ghost" id="disconnect" disabled>断开连接</button></div>
+          </div>
         </div>
       </section>
       <section class="card settings">
-        <h2 class="card-title" id="panel-title">共享设置</h2>
-        <label>连接方式<select id="mode"><option value="link">链接邀请码模式（默认）</option><option value="manual">手动口令直连（免海外信令兜底）</option></select></label>
-        <form id="host-form">
-          <label>房间标题<input id="room-title" maxlength="40" autocomplete="off" placeholder="选填，例如：一起看番 / 深夜开黑"></label>
-          <div class="pair"><label>分辨率上限<select id="size"><option value="0">原始分辨率</option><option value="2560">2K (1440p)</option><option value="1920">1080p</option><option value="1280">720p</option></select></label>
-          <label>帧率<select id="fps"><option value="60" selected>60 fps</option><option value="30">30 fps</option><option value="120">120 fps</option><option value="15">15 fps</option></select></label></div>
-          <div class="pair"><label>码率上限<select id="bitrate"><option value="8000000" selected>高清 8 Mbps</option><option value="15000000">极清 15 Mbps</option><option value="25000000">拉满 25 Mbps</option><option value="4000000">标准 4 Mbps</option><option value="2000000">省流 2 Mbps</option></select></label>
-          <label>画质偏好<select id="hint"><option value="detail" selected>清晰优先</option><option value="motion">流畅优先</option><option value="balanced">自动均衡</option></select></label></div>
-          <label>画面声音<select id="audio"><option value="off">关闭声音</option><option value="on">尝试共享系统或标签页声音</option></select></label>
-          <div id="host-auth"><label for="host-code">邀请码（6–32 个字符）</label><div class="input-row"><input id="host-code" type="password" autocomplete="off" minlength="6" maxlength="32" required><button class="btn btn-ghost" type="button" data-reveal="host-code">显示</button><button class="btn btn-ghost" type="button" id="random">随机生成</button></div></div>
-          <button class="btn btn-primary" id="start">选择屏幕并共享</button>
-        </form>
-        <button class="btn btn-ghost" id="stop" hidden>停止共享</button>
-        <div id="share-box" hidden><label>观看链接<input id="watch-link" readonly></label><p>邀请码 <strong class="mono" id="public-code"></strong></p>
-          <div class="actions"><button class="btn btn-primary" data-copy="invite">复制链接与邀请码</button><button class="btn btn-ghost" data-copy="watch-link">仅复制链接</button></div></div>
-        <form id="join-form" hidden>
-          <label>房间号（或完整链接）<input id="room" required spellcheck="false" placeholder="el-xxxxxxxx"></label>
-          <label for="viewer-code">邀请码</label><div class="input-row"><input id="viewer-code" type="password" autocomplete="off" required maxlength="32"><button class="btn btn-ghost" type="button" data-reveal="viewer-code">显示</button></div>
-          <button class="btn btn-primary" id="join">加入观看</button>
-        </form>
-        <div id="manual-output" hidden><label><span id="output-label">发起口令</span><textarea id="outgoing" readonly></textarea></label><button class="btn btn-ghost" data-copy="outgoing">复制口令</button></div>
-        <div id="manual-input" hidden><label><span id="paste-label">对方的发起口令</span><textarea id="incoming" spellcheck="false"></textarea></label>
-          <button class="btn btn-primary" id="apply">生成回应口令</button></div>
-        <p class="message" id="message" role="status"></p>
+        <div class="win-bar">
+          <span class="win-bar-left">
+            <span class="win-dot is-warm" aria-hidden="true"></span>
+            <span>SIGNAL.CFG</span>
+          </span>
+          <span class="win-controls" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div class="settings-body">
+          <h2 class="card-title" id="panel-title">共享设置</h2>
+          <label>连接方式<select id="mode"><option value="link">链接邀请码模式（默认）</option><option value="manual">手动口令直连（免海外信令兜底）</option></select></label>
+          <form id="host-form">
+            <label>房间标题<input id="room-title" maxlength="40" autocomplete="off" placeholder="选填，例如：一起看番 / 深夜开黑"></label>
+            <div class="pair"><label>分辨率上限<select id="size"><option value="0">原始分辨率</option><option value="2560">2K (1440p)</option><option value="1920">1080p</option><option value="1280">720p</option></select></label>
+            <label>帧率<select id="fps"><option value="60" selected>60 fps</option><option value="30">30 fps</option><option value="120">120 fps</option><option value="15">15 fps</option></select></label></div>
+            <div class="pair"><label>码率上限<select id="bitrate"><option value="8000000" selected>高清 8 Mbps</option><option value="15000000">极清 15 Mbps</option><option value="25000000">拉满 25 Mbps</option><option value="4000000">标准 4 Mbps</option><option value="2000000">省流 2 Mbps</option></select></label>
+            <label>画质偏好<select id="hint"><option value="detail" selected>清晰优先</option><option value="motion">流畅优先</option><option value="balanced">自动均衡</option></select></label></div>
+            <label>画面声音<select id="audio"><option value="off">关闭声音</option><option value="on">尝试共享系统或标签页声音</option></select></label>
+            <div id="host-auth"><label for="host-code">邀请码（6–32 个字符）</label><div class="input-row"><input id="host-code" type="password" autocomplete="off" minlength="6" maxlength="32" required><button class="btn btn-ghost" type="button" data-reveal="host-code">显示</button><button class="btn btn-ghost" type="button" id="random">随机生成</button></div></div>
+            <button class="btn btn-primary" id="start">选择屏幕并共享</button>
+          </form>
+          <button class="btn btn-ghost" id="stop" hidden>停止共享</button>
+          <div id="share-box" hidden><label>观看链接<input id="watch-link" readonly></label><p>邀请码 <strong class="mono" id="public-code"></strong></p>
+            <div class="actions"><button class="btn btn-primary" data-copy="invite">复制链接与邀请码</button><button class="btn btn-ghost" data-copy="watch-link">仅复制链接</button></div></div>
+          <form id="join-form" hidden>
+            <label>房间号（或完整链接）<input id="room" required spellcheck="false" placeholder="el-xxxxxxxx"></label>
+            <label for="viewer-code">邀请码</label><div class="input-row"><input id="viewer-code" type="password" autocomplete="off" required maxlength="32"><button class="btn btn-ghost" type="button" data-reveal="viewer-code">显示</button></div>
+            <button class="btn btn-primary" id="join">加入观看</button>
+          </form>
+          <div id="manual-output" hidden><label><span id="output-label">发起口令</span><textarea id="outgoing" readonly></textarea></label><button class="btn btn-ghost" data-copy="outgoing">复制口令</button></div>
+          <div id="manual-input" hidden><label><span id="paste-label">对方的发起口令</span><textarea id="incoming" spellcheck="false"></textarea></label>
+            <button class="btn btn-primary" id="apply">生成回应口令</button></div>
+          <p class="message" id="message" role="status"></p>
+        </div>
       </section>
     </div>
     <p class="privacy">点对点直连仅适合熟人使用，连接后双方浏览器可见彼此网络地址，停止共享后链接立即失效。</p>

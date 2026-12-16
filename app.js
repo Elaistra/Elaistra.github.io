@@ -109,11 +109,16 @@
   }
 
   // ============================
-  // 主题切换
+  // 主题切换（同步顶部按钮 + 主视觉昼夜彩蛋 + 克制 CRT 信号微闪）
   // ============================
   const themeToggleBtn = document.getElementById("theme-toggle");
   const themeLabelEl = document.getElementById("theme-label");
+  const heroWindowEl = document.getElementById("hero-window");
+  const heroModeCodeEl = document.getElementById("hero-mode-code");
+  const heroPhaseBtn = document.getElementById("hero-phase-toggle");
+  const heroPhaseLabelEl = document.getElementById("hero-phase-label");
   let themeTransitionTimer = null;
+  let glitchTimer = null;
 
   function syncThemeUI(theme) {
     const isDark = theme === "dark";
@@ -121,12 +126,21 @@
     themeLabelEl.textContent = isDark ? "浅色" : "深色";
     themeToggleBtn.setAttribute("aria-pressed", String(isDark));
     themeToggleBtn.setAttribute("aria-label", isDark ? "切换到浅色主题" : "切换到深色主题");
+    if (heroModeCodeEl) {
+      heroModeCodeEl.textContent = isDark ? "SIGNAL.03:00 // MIDNIGHT" : "BLISS.2001 // DAYLIGHT";
+    }
+    if (heroPhaseLabelEl) {
+      heroPhaseLabelEl.textContent = isDark ? "03:00 / 回到晴空" : "BLISS / 切入深夜";
+    }
+    if (heroPhaseBtn) {
+      heroPhaseBtn.setAttribute("aria-pressed", String(isDark));
+    }
   }
 
   const initialTheme = document.documentElement.getAttribute("data-theme") || "light";
   syncThemeUI(initialTheme);
 
-  themeToggleBtn.addEventListener("click", () => {
+  function toggleTheme() {
     const current = document.documentElement.getAttribute("data-theme");
     const next = current === "dark" ? "light" : "dark";
 
@@ -136,11 +150,26 @@
       themeTransitionTimer = setTimeout(() => {
         document.documentElement.classList.remove("theme-transitioning");
       }, MOTION.base + 20);
+
+      if (heroWindowEl) {
+        heroWindowEl.classList.remove("is-glitching");
+        void heroWindowEl.offsetWidth;
+        heroWindowEl.classList.add("is-glitching");
+        clearTimeout(glitchTimer);
+        glitchTimer = setTimeout(() => {
+          heroWindowEl.classList.remove("is-glitching");
+        }, 250);
+      }
     }
 
     syncThemeUI(next);
     writeStorage("elaistar-theme", next);
-  });
+  }
+
+  themeToggleBtn.addEventListener("click", toggleTheme);
+  if (heroPhaseBtn) {
+    heroPhaseBtn.addEventListener("click", toggleTheme);
+  }
 
   // ============================
   // 工具操作提示与撤销
