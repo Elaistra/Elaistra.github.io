@@ -250,6 +250,7 @@
   const dropzone = document.getElementById("dropzone");
   const dropzoneTitle = document.getElementById("dropzone-title");
   const dropzoneHint = document.getElementById("dropzone-hint");
+  const idleHint = dropzoneHint.textContent;
   const imgInput = document.getElementById("img-input");
   const imgPreview = document.getElementById("img-preview");
   const imgFormat = document.getElementById("img-format");
@@ -257,6 +258,8 @@
   const imgQuality = document.getElementById("img-quality");
   const qualityValue = document.getElementById("quality-value");
   const imgMaxWidth = document.getElementById("img-max-width");
+  const customWidth = document.getElementById("img-custom-width");
+  const customWidthField = document.getElementById("custom-width-field");
   const compressStats = document.getElementById("compress-stats");
   const downloadImgBtn = document.getElementById("download-img-btn");
   const downloadImgLabel = document.getElementById("download-img-label");
@@ -332,13 +335,27 @@
     }
   }
 
+  function widthLimit() {
+    if (imgMaxWidth.value !== "custom") return Number(imgMaxWidth.value);
+    const value = customWidth.valueAsNumber;
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+
   function runCompressForSnapshot(assetSnap) {
     if (!assetSnap || assetSnap.version !== assetVersion) return;
 
     const currentEncodeVersion = ++encodeVersion;
     const format = imgFormat.value;
     const quality = Number(imgQuality.value) / 100;
-    const maxWidth = Number(imgMaxWidth.value);
+    const maxWidth = widthLimit();
+    if (maxWidth === null) {
+      markCompressorBusy("请输入正整数宽度，例如 512。当前预览为原图。");
+      dropzone.setAttribute("data-busy", "false");
+      dropzone.setAttribute("data-state", "ready");
+      customWidth.setAttribute("aria-invalid", "true");
+      imgPreview.src = assetSnap.image.src;
+      return;
+    }
 
     markCompressorBusy("正在本地处理图片...");
 
@@ -378,7 +395,7 @@
 
         dropzone.setAttribute("data-busy", "false");
 
-        if (!blob) {
+        if (!blob || blob.type !== format) {
           compressStats.textContent = "图片编码失败，请尝试切换格式或降低尺寸。";
           showDropError("当前浏览器无法输出所选格式");
           return;
@@ -497,7 +514,28 @@
     reader.readAsDataURL(file);
   }
 
-  imgInput.addEventListener("change", (e) => loadImageFile(e.target.files[0]));
+  imgInput.addEventListener("change", () => {
+    const file = imgInput.files[0];
+    imgInput.value = ""; // 允许修正源文件后重选同一路径
+    loadImageFile(file);
+  });
+
+  document.addEventListener("paste", (event) => {
+    if (event.defaultPrevented || event.target.isContentEditable ||
+        event.target.closest?.("textarea, input:not([type=file]):not([type=range])")) return;
+    const files = event.clipboardData?.files;
+    if (!files?.length || !files[0].type.startsWith("image/")) return;
+    event.preventDefault();
+    if (files.length > 1) {
+      showToast("一次只能处理一张图片，请单独粘贴");
+      return;
+    }
+    loadImageFile(files[0]);
+    const box = dropzone.getBoundingClientRect();
+    if (box.top >= window.innerHeight || box.bottom <= 0) {
+      dropzone.scrollIntoView({ block: "center" });
+    }
+  });
 
   dropzone.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -511,15 +549,19 @@
   dropzone.addEventListener("dragleave", (e) => {
     if (dropzone.contains(e.relatedTarget)) return;
     dropzoneTitle.textContent = "点击选图，或直接拖到这里";
-    dropzoneHint.textContent = "支持 PNG、JPG、WebP，全程离线转换";
+    dropzoneHint.textContent = idleHint;
     dropzone.setAttribute("data-state", activeAsset && readyResult ? "ready" : "idle");
   });
 
   dropzone.addEventListener("drop", (e) => {
     e.preventDefault();
     dropzoneTitle.textContent = "点击选图，或直接拖到这里";
-    dropzoneHint.textContent = "支持 PNG、JPG、WebP，全程离线转换";
+    dropzoneHint.textContent = idleHint;
     dropzone.setAttribute("data-state", activeAsset && readyResult ? "ready" : "idle");
+    if (e.dataTransfer.files.length > 1) {
+      showToast("一次只能处理一张图片，请单独拖入");
+      return;
+    }
     loadImageFile(e.dataTransfer.files[0]);
   });
 
@@ -535,8 +577,20 @@
     if (activeAsset) invalidateAndScheduleCompress(0);
   });
 
+  function syncWidthInput() {
+    const custom = imgMaxWidth.value === "custom";
+    customWidthField.hidden = customWidth.disabled = !custom;
+    customWidth.removeAttribute("aria-invalid");
+  }
+  syncWidthInput();
   imgMaxWidth.addEventListener("change", () => {
+    syncWidthInput();
+    if (!customWidth.disabled) customWidth.focus();
     if (activeAsset) invalidateAndScheduleCompress(0);
+  });
+  customWidth.addEventListener("input", () => {
+    customWidth.setAttribute("aria-invalid", String(widthLimit() === null));
+    if (activeAsset) invalidateAndScheduleCompress(widthLimit() === null ? 0 : 120);
   });
 
   downloadImgBtn.addEventListener("click", () => {

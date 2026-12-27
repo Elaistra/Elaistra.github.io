@@ -147,7 +147,7 @@
               <span class="pill">图像处理</span>
               <h2 class="card-title">本地图片压缩与转格式</h2>
             </div>
-            <span class="card-note">支持拖拽与实时预览</span>
+            <span class="card-note">支持拖拽或粘贴截图</span>
           </div>
 
           <div class="compressor-layout">
@@ -161,7 +161,7 @@
                   </svg>
                 </span>
                 <div class="dropzone-title" id="dropzone-title">点击选图，或直接拖到这里</div>
-                <div class="dropzone-hint" id="dropzone-hint">支持 PNG、JPG、WebP，全程离线转换</div>
+                <div class="dropzone-hint" id="dropzone-hint">也可按 Ctrl / ⌘ + V 粘贴图片</div>
               </div>
               <img id="img-preview" class="img-preview" alt="压缩后图片预览" />
             </label>
@@ -191,7 +191,13 @@
                   <option value="1920">限制 1920px（高清屏常用）</option>
                   <option value="1280">限制 1280px（文档配图与网页发布）</option>
                   <option value="800">限制 800px（快速预览图）</option>
+                  <option value="custom">自定义宽度…</option>
                 </select>
+                <div id="custom-width-field" hidden>
+                  <label for="img-custom-width">宽度上限（像素，不放大原图）</label>
+                  <input id="img-custom-width" type="number" inputmode="numeric" min="1" step="1"
+                         placeholder="例如 512" aria-describedby="compress-stats" required disabled />
+                </div>
               </div>
 
               <div class="stats-box" id="compress-stats" aria-live="polite">

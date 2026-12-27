@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>工具箱浏览器回归</title>
+<p id="result" role="status">检查中…</p>
+<script>
+"use strict";
+const result = document.getElementById("result");
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+async function load(path) {
+  const frame = document.createElement("iframe");
+  frame.title = path;
+  frame.width = "340";
+  frame.height = "520";
+  await new Promise(resolve => {
+    frame.onload = resolve;
+    frame.src = path;
+    document.body.append(frame);
+  });
+  return id => frame.contentDocument.getElementById(id);
+}
+function paste(element, payload) {
+  const dt = new DataTransfer();
+  if (typeof payload === "string") dt.setData("text/plain", payload);
+  else dt.items.add(payload);
+  return !element.dispatchEvent(new ClipboardEvent("paste", {
+    clipboardData: dt, bubbles: true, cancelable: true
+  }));
+}
+function change(element, value, type = "change") {
+  element.value = value;
+  element.dispatchEvent(new Event(type, { bubbles: true }));
+}
+async function run() {
+  check(["localhost", "127.0.0.1", "[::1]"].includes(location.hostname), "请从本地预览服务器运行");
+  const tool = await load("../");
+  const canvas = document.createElement("canvas");
+  canvas.width = 600;
+  canvas.height = 300;
+  const image = new File([await new Promise(resolve => canvas.toBlob(resolve))],
+                         "样本.png", {type: "image/png"});
+  check(!paste(tool("scratchpad"), image), "草稿板的粘贴被拦截");
+  change(tool("img-format"), "image/png");
+  change(tool("img-max-width"), "custom");
+  change(tool("img-custom-width"), "320", "input");
+  check(paste(tool("dropzone"), image), "未识别剪贴板图片");
+  const download = tool("download-img-btn");
+  for (let i = 0; i < 100 && download.disabled; i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  check(!download.disabled, "图片未能处理");
+  const img = tool("img-preview");
+  await img.decode();
+  check(img.naturalWidth === 320 && img.naturalHeight === 160, "未按指定宽度等比缩放");
+  change(tool("img-custom-width"), "0", "input");
+  check(download.disabled, "非法宽度仍可下载旧结果");
+
+  const view = await load("../share/");
+  view("viewer-role").click();
+  const room = view("room"), code = view("viewer-code");
+  const link = location.origin + "/share/?room=el-abcdef23&title=Hello%20World";
+  paste(room, "【Hello World】\r\n" + link + "\r\n邀请码：测试码 A:B");
+  check(room.value === "el-abcdef23" && code.value === "测试码 A:B", "整段邀请未正确拆分");
+  check(view("page-title").textContent === "Hello World", "标题没有还原");
+  check(view("disconnect").disabled, "粘贴后不应自动连接");
+  change(room, "el-gggggggg", "input");
+  check(!code.value, "换房后留有旧邀请码");
+  paste(room, link + "\n邀请码：123456");
+  paste(room, link + "&room=el-gggggggg\n邀请码：987654");
+  check(!room.value && !code.value, "无效邀请仍可提交");
+  for (const prefix of ["", "【Hello World】"]) {
+    paste(room, prefix + link + "邀请码：123456");
+    check(!room.value && !code.value && !view("page-title").textContent.includes("123456"),
+          "换行丢失时把邀请码当成了房间标题");
+  }
+  for (const bad of [link.replace("/share/", "/article"), link + "&title=other",
+                     link + "https://example.invalid/", link + "x".repeat(41)]) {
+    paste(room, bad + "\n邀请码：123456");
+    check(!room.value && !code.value, "识别了不完整或含多个地址的邀请");
+  }
+  paste(room, "https://example.invalid/site/share/index.html?room=el-abcdef23\n邀请码: 123456");
+  check(room.value === "el-abcdef23" && code.value === "123456", "自建站点邀请未识别");
+  result.textContent = "通过 · 粘贴图片、自定义宽度、整段邀请和错误恢复";
+  result.dataset.state = "passed";
+}
+run().catch(error => {
+  result.textContent = "未通过 · " + error.message;
+  result.dataset.state = "failed";
+});
+</script>
+</html>
