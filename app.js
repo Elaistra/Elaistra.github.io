@@ -595,6 +595,9 @@
   const clearNoteBtn = document.getElementById("clear-note-btn");
 
   let draftVersion = 0;
+  let lastStoredDraft;
+  let hasUnsavedDraft = false;
+  let composing = false;
   let hasLegacyDraftKey = false;
   let saveIndicatorTimer = null;
   let copyConfirmTimer = null;
@@ -612,6 +615,7 @@
   // 启动迁移：读取 elaistar-scratchpad，若无则无损迁移旧版 mylab-scratchpad
   (function initScratchpad() {
     const current = readStorage("elaistar-scratchpad");
+    if (current.ok) lastStoredDraft = current.value;
     if (current.ok && current.value !== null) {
       scratchpad.value = current.value;
     } else if (current.ok) {
@@ -619,8 +623,10 @@
       if (legacy.ok && legacy.value) {
         scratchpad.value = legacy.value;
         if (writeStorage("elaistar-scratchpad", legacy.value)) {
+          lastStoredDraft = legacy.value;
           hasLegacyDraftKey = !removeStorage("mylab-scratchpad");
         } else {
+          hasUnsavedDraft = true;
           hasLegacyDraftKey = true;
           setSaveUI("error", "旧草稿未完成迁移");
         }
@@ -631,22 +637,46 @@
     updateNoteCount();
   })();
 
-  // 其他标签页修改同一草稿键时，作废旧撤销；仅在「保存中」才收尾为已更新，绝不覆盖未保存的错误态
+  // 存储事件可能还在排队。写入或清空之前再核对一次，避免拿旧稿覆盖新稿。
+  function canUpdateDraft() {
+    const current = readStorage("elaistar-scratchpad");
+    if (current.ok && current.value === lastStoredDraft) return true;
+    clearTimeout(saveIndicatorTimer);
+    setSaveUI("error", current.ok ? "版本冲突，未保存" : "本地存储不可用");
+    showToast("请先复制当前草稿备份，再刷新页面读取本地版本", { duration: 4200 });
+    return false;
+  }
+
   window.addEventListener("storage", (e) => {
-    if (e.key === "elaistar-scratchpad" || e.key === "mylab-scratchpad") {
-      draftVersion++;
-      clearTimeout(saveIndicatorTimer);
-      hideToast("draft-undo");
-      if (noteSaveState.getAttribute("data-state") === "saving") {
-        setSaveUI("saved", "其他标签页已更新");
-      }
+    if (e.key !== null && e.key !== "elaistar-scratchpad" && e.key !== "mylab-scratchpad") return;
+    if (e.storageArea !== localStorage) return;
+    hideToast("draft-undo");
+    const current = readStorage("elaistar-scratchpad");
+    if (!current.ok || current.value === lastStoredDraft) return;
+    draftVersion++;
+    clearTimeout(saveIndicatorTimer);
+    if (hasUnsavedDraft || composing) {
+      setSaveUI("error", "版本冲突，未保存");
+      showToast("其他标签页已更新，请先复制当前草稿备份，再刷新页面", { duration: 4200 });
+      return;
     }
+    lastStoredDraft = current.value;
+    scratchpad.value = current.value ?? "";
+    updateNoteCount();
+    setSaveUI("saved", "已同步其他标签页");
   });
 
-  scratchpad.addEventListener("input", () => {
+  function saveDraft() {
     const currentVersion = ++draftVersion;
     hideToast("draft-undo");
     updateNoteCount();
+    hasUnsavedDraft = true;
+    if (composing) {
+      clearTimeout(saveIndicatorTimer);
+      setSaveUI("saving", "输入中");
+      return;
+    }
+    if (!canUpdateDraft()) return;
     setSaveUI("saving", "保存中");
 
     const ok = writeStorage("elaistar-scratchpad", scratchpad.value);
@@ -658,6 +688,8 @@
       return;
     }
 
+    lastStoredDraft = scratchpad.value;
+    hasUnsavedDraft = false;
     if (hasLegacyDraftKey && removeStorage("mylab-scratchpad")) {
       hasLegacyDraftKey = false;
     }
@@ -666,7 +698,14 @@
       if (draftVersion !== currentVersion) return;
       setSaveUI("saved", "已存本地");
     }, 320);
+  }
+
+  scratchpad.addEventListener("compositionstart", () => { composing = true; });
+  scratchpad.addEventListener("compositionend", () => {
+    composing = false;
+    saveDraft();
   });
+  scratchpad.addEventListener("input", saveDraft);
 
   copyNoteBtn.addEventListener("click", async () => {
     if (!scratchpad.value) {
@@ -716,6 +755,7 @@
     }
 
     clearTimeout(saveIndicatorTimer);
+    if (!canUpdateDraft()) return;
     const backup = scratchpad.value;
     // 无条件先删旧键（键不存在时 removeItem 同样成功），避免探测读取失败绕过旧键清理
     const removedLegacy = removeStorage("mylab-scratchpad");
@@ -730,6 +770,8 @@
 
     hasLegacyDraftKey = false;
     const clearVersion = ++draftVersion;
+    lastStoredDraft = null;
+    hasUnsavedDraft = false;
     scratchpad.value = "";
     updateNoteCount();
     setSaveUI("saved", "已存本地");
@@ -742,8 +784,8 @@
         if (draftVersion !== clearVersion) return;
         // 跨标签页兜底校验：如果其他标签页已经写入新草稿，绝不覆盖
         const external = readStorage("elaistar-scratchpad");
-        if (external.ok && external.value && external.value.length > 0) {
-          showToast("其他标签页已写入新草稿，已取消撤销以避免覆盖", { duration: 3200 });
+        if (!external.ok || external.value !== null) {
+          showToast("无法确认本地草稿仍为空，已取消撤销以避免覆盖", { duration: 3200 });
           return;
         }
         clearTimeout(saveIndicatorTimer);
@@ -751,9 +793,11 @@
         scratchpad.value = backup;
         updateNoteCount();
         if (writeStorage("elaistar-scratchpad", backup)) {
+          lastStoredDraft = backup;
           setSaveUI("saved", "已存本地");
           showToast("已恢复刚才的草稿");
         } else {
+          hasUnsavedDraft = true;
           setSaveUI("error", "未能写入本地");
           showToast("内容已恢复到输入框，但未能写入本地存储，请及时复制", { duration: 3600 });
         }
