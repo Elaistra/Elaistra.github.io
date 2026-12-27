@@ -140,7 +140,7 @@
           <div id="share-box" hidden><label>观看链接<input id="watch-link" readonly></label><p>邀请码 <strong class="mono" id="public-code"></strong></p>
             <div class="actions"><button class="btn btn-primary" data-copy="invite">复制链接与邀请码</button><button class="btn btn-ghost" data-copy="watch-link">仅复制链接</button></div></div>
           <form id="join-form" hidden>
-            <label>房间号（或完整链接）<input id="room" required spellcheck="false" placeholder="el-xxxxxxxx"></label>
+            <label>房间号、观看链接或整段邀请<input id="room" required spellcheck="false" autocomplete="off" placeholder="可直接粘贴含邀请码的消息"></label>
             <label for="viewer-code">邀请码</label><div class="input-row"><input id="viewer-code" type="password" autocomplete="off" required maxlength="32"><button class="btn btn-ghost" type="button" data-reveal="viewer-code">显示</button></div>
             <button class="btn btn-primary" id="join">加入观看</button>
           </form>

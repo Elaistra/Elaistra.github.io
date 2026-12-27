@@ -792,6 +792,10 @@ p {
   gap: 18px;
 }
 
+.tools-grid > .card {
+  scroll-margin-top: 78px;
+}
+
 .card {
   background-color: var(--surface);
   border: 1px solid var(--border);
@@ -998,7 +1002,8 @@ p {
   color: var(--text);
 }
 
-.field select {
+.field select,
+.field input[type="number"] {
   width: 100%;
   min-height: 40px;
   padding: 0 12px;
@@ -1009,6 +1014,14 @@ p {
   font-family: inherit;
   font-size: 14px;
   transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-base) var(--ease-out);
+}
+
+.field input[type="number"] {
+  margin-top: 4px;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 .range-slider {
@@ -1421,8 +1434,13 @@ p {
 }
 
 @media (max-width: 640px), (pointer: coarse) {
+  .field input[type="number"] {
+    font-size: 16px;
+  }
+
   .btn,
   .field select,
+  .field input[type="number"],
   .footer-top-btn,
   .toast-action,
   .site-nav a,

@@ -172,24 +172,85 @@ $("theme-toggle").onclick = () => {
 };
 syncTheme();
 
+// 只从邀请中提取房间信息，不打开粘贴的地址，也不自动连接。
+const roomPattern = /^el-[a-z0-9]{8}$/i;
+let identifiedRoom = "";
+function readLink(text) {
+  if (!/^https?:\/\/\S+$/i.test(text) || /邀请码\s*[:：]/.test(text)) return null;
+  let url;
+  try { url = new URL(text); } catch { return null; }
+  // 自建站点可以换域名或有部署前缀，观看页和本工具生成的字段仍须匹配。
+  if (!/\/share(?:\/(?:index\.html)?)?$/.test(url.pathname) ||
+      url.username || url.password || /https?:\/\//i.test(url.search)) return null;
+  const rooms = url.searchParams.getAll("room");
+  const titles = url.searchParams.getAll("title");
+  if (rooms.length !== 1 || !roomPattern.test(rooms[0]) || titles.length > 1 ||
+      titles[0]?.length > 40 || /[\r\n]/.test(titles[0] || "")) return null;
+  return { room: rooms[0].toLowerCase(), title: cleanTitle(titles[0]) };
+}
+
+function setViewerCode(code) {
+  $("viewer-code").type = "password";
+  $("viewer-code").value = code;
+  document.querySelector('[data-reveal="viewer-code"]').textContent = "显示";
+}
+
 function normalizeRoom() {
   const raw = $("room").value.trim();
-  try {
-    const parsed = new URL(raw);
-    const title = cleanTitle(parsed.searchParams.get("title") || "");
-    if (title && !session) applyTitle(title);
-    $("room").value = parsed.searchParams.get("room") || raw;
-  } catch { $("room").value = raw; }
+  const link = readLink(raw);
+  const room = link?.room || (roomPattern.test(raw) ? raw.toLowerCase() : "");
+  if (identifiedRoom && room !== identifiedRoom) {
+    setViewerCode("");
+    applyTitle("");
+    say("");
+  }
+  identifiedRoom = room;
+  if (room) $("room").value = room;
+  if (link) applyTitle(link.title);
+  return Boolean(room);
+}
+
+function pasteInvitation(event) {
+  const text = event.clipboardData?.getData("text/plain")?.trim();
+  if (!text) return;
+  const lines = text.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean);
+  const joined = lines.length === 1 && /https?:\/\//i.test(text) && /邀请码\s*[:：]/.test(text);
+  if (!joined && lines.length === 1 && event.target === $("viewer-code")) {
+    if (text.length > $("viewer-code").maxLength) {
+      event.preventDefault();
+      setViewerCode("");
+      invalid($("viewer-code"), "邀请码超过 32 个字符，请检查是否多复制了内容。");
+    }
+    return;
+  }
+  if (!joined && lines.length === 1 && !/^https?:/i.test(text)) return;
+  // 普通 input 会消掉换行，须在默认粘贴前拆分共享方的原始消息。
+  event.preventDefault();
+  if (session) return say("请先断开当前房间，再粘贴新邀请。");
+  if (lines.length === 3 && /^【.*】$/.test(lines[0])) lines.shift();
+  const link = readLink(lines[0]);
+  const code = lines[1]?.match(/^邀请码\s*[:：](.+)$/)?.[1].trim();
+  if (!link || lines.length > 2 || (lines.length === 2 && (!code || code.length < 6 || code.length > 32))) {
+    $("room").value = "";
+    normalizeRoom();
+    setViewerCode("");
+    return invalid($("room"), "请单独复制观看链接，或保留换行粘贴完整邀请。");
+  }
+  $("room").value = lines[0];
+  normalizeRoom();
+  if (code) setViewerCode(code);
+  say(code ? "已填入房间号和邀请码，确认后点「加入观看」。" : "已识别共享房间，请输入邀请码。");
+  $(code ? "join" : "viewer-code").focus();
 }
 $("room-title").addEventListener("input", () => { if (host && !session) applyTitle($("room-title").value); });
-$("room").addEventListener("input", () => { if ($("room").value.includes("?room=")) normalizeRoom(); });
-const initialParams = new URL(location.href).searchParams;
-const invited = initialParams.get("room");
-const invitedTitle = cleanTitle(initialParams.get("title") || "");
+$("room").addEventListener("input", normalizeRoom);
+$("room").addEventListener("paste", pasteInvitation);
+$("viewer-code").addEventListener("paste", pasteInvitation);
+const invited = readLink(location.href);
 if (invited) {
   switchRole(false);
-  $("room").value = invited;
-  if (invitedTitle) applyTitle(invitedTitle);
+  $("room").value = identifiedRoom = invited.room;
+  applyTitle(invited.title);
   say("已识别共享房间，输入邀请码即可观看");
   $("viewer-code").focus();
 } else stopSession();
@@ -489,7 +550,9 @@ function joinRoom(s) {
 }
 $("join-form").onsubmit = event => {
   event.preventDefault();
-  normalizeRoom();
+  if (!normalizeRoom()) return invalid($("room"), "请输入 el- 开头的房间号，或粘贴完整的观看链接。");
+  const code = $("viewer-code").value.trim();
+  if (code.length < 6) return invalid($("viewer-code"), "请检查邀请码，至少需要 6 个字符。");
   if (session?.retry) return session.authenticate();
   if (session) return;
   const s = begin();
